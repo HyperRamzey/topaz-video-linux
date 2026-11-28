@@ -32,6 +32,7 @@
 # or an installed tree (bin/wine + bin/wineserver, e.g. /opt/wine-topaz from the
 # release packages).
 set -u
+REPO=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 PREFIX=${TOPAZ_PREFIX:-/home/sanjxz/Faugus/default}
 WINE=${TOPAZ_WINE:-/home/sanjxz/work/wine-build/wine-master}
 APP='C:\Program Files\Topaz Labs LLC\Topaz Video\Topaz Video.exe'
@@ -66,6 +67,12 @@ cd "$WINE" || exit 1
 # hard-coded -all silently swallowed that.
 env_args=(WINEPREFIX="$PREFIX" WINEDEBUG="${WINEDEBUG:--all}"
           WINE_D3D_CONFIG="${WINE_D3D_CONFIG:-renderer=vulkan}")
+# The NVENC fakedll pair lives beside this script when it was built with
+# "make -C nvencodeapi64 WINE=...". An installed wine finds its own copy in
+# lib/wine and does not need this; a build tree has no lib/wine.
+if [ -f "$REPO/nvencodeapi64/out/x86_64-unix/nvencodeapi64.dll.so" ]; then
+    env_args+=("WINEDLLPATH=${WINEDLLPATH:+$WINEDLLPATH:}$REPO/nvencodeapi64/out")
+fi
 # QT_QUICK_BACKEND=software is an explicit override for headless runs;
 # otherwise use the OpenGL RHI backend, the one that repaints correctly.
 if [ -n "${QT_QUICK_BACKEND:-}" ]; then

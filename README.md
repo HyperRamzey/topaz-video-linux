@@ -45,6 +45,7 @@ figures in `docs/PERFORMANCE.md` §1-9 are the pre-bridge baseline that §10 sup
 | `nvcuda/` | `nvcuda.dll` bridge: driver API PE thunks over `__wine_unix_call` to host `libcuda.so.1`. |
 | `cudart/` | `cudart64_12.dll` bridge: runtime API, generated from the pinned CUDA 12.8 headers. |
 | `nvrtc/` | `nvrtc64_130_0.dll` bridge: JIT compiler forwarding to host `libnvrtc.so.13`. |
+| `nvencodeapi64/` | Vendored SveSop `nvEncodeAPI64` winelib DLL (LGPL-2.1+): the NVENC API the bundled ffmpeg loads, built against the same Wine tree. |
 | `probe/` | Standalone PE and native probes used as evidence (GPU, CUDA, DXGI, D3D11, window/input). |
 | `tools/qrc_extract.py`, `tools/qrc_patch.py` | List, extract and repack Qt resource entries inside the vendor executable. |
 | `tools/win_*.c` | Window enumeration/redraw/show probes kept from the UI investigation. |
@@ -131,6 +132,10 @@ autoconf -f
 CC="ccache gcc" CXX="ccache g++" ./configure --disable-tests \
     --host=x86_64-pc-linux-gnu --build=x86_64-pc-linux-gnu --enable-archs=x86_64
 make -j"$(nproc)"
+
+# Optional but recommended: NVENC for H.264/HEVC export (in the prebuilt packages).
+# run-topaz.sh adds the output to WINEDLLPATH automatically.
+make -C "$REPO/nvencodeapi64" WINE="$WINE"
 
 # 4. Runtime dependency of the cudart bridge (CUDA 12.8, not the host 13.x)
 "$REPO/cudart/fetch_sdk12.sh"
@@ -315,9 +320,12 @@ is described in [`docs/SETUP.md`](docs/SETUP.md) section 8.
   runs); patch 0006 retries an entry three times before reporting ERR.
 * Startup occasionally dies after ~4 s with `double free or corruption (!prev)` during the
   model-download check; relaunching works and no data is lost.
-* The bundled ffmpeg has no working H.264/HEVC software encoder, and NVENC needs an API the
-  `nvcuda` bridge does not export; log-encoded EXR output via `zscale` also fails. FFV1,
-  ProRes and EXR output are verified.
+* H.264/HEVC export goes through NVENC only when the vendored `nvencodeapi64` module is
+  present: the bundled ffmpeg loads a separate `nvEncodeAPI64.dll`, which `nvcuda` does not
+  provide. `make -C nvencodeapi64 WINE=...` builds it, and the prebuilt packages ship it.
+  Encoding was verified at the ffmpeg level (`h264_nvenc`, `hevc_nvenc`); the application's
+  own export path has not been re-verified with it yet. Log-encoded EXR output via `zscale`
+  also fails; FFV1, ProRes and EXR output are verified.
 * torch/`neuroserver` cannot use the bridge: it loads its own statically linked CUDA runtime
   by absolute path, which a DLL override cannot redirect.
 * The Wine patches are version-specific and not upstreamed.

@@ -368,6 +368,17 @@ phase_wineboot() {
     log "    done"
 }
 
+ensure_nvenc_placeholder() {
+    local ph=$REPO/nvencodeapi64/out/x86_64-windows/nvencodeapi64.dll
+    [[ -f $ph ]] || return 0
+    [[ -f $PREFIX/system.reg ]] || return 0
+    [[ -f $PREFIX/drive_c/windows/system32/nvencodeapi64.dll ]] && return 0
+    log "==> NVENC: installing the nvEncodeAPI64 placeholder"
+    if ((DRY_RUN == 0)); then
+        cp -- "$ph" "$PREFIX/drive_c/windows/system32/nvencodeapi64.dll"
+    fi
+}
+
 phase_vcrun() {
     local vcrun_log=$PREFIX/winetricks.log
     log "==> Phase 2/5: vcrun2022"
@@ -672,6 +683,7 @@ main() {
     print_banner
     print_plan
     phase_wineboot
+    ensure_nvenc_placeholder
     phase_vcrun
     phase_install
     phase_repack

@@ -98,10 +98,14 @@ jobs:
       - name: build
         run: make -C wine -j"$(nproc)"
 
+      - name: nvenc module
+        run: make -C nvencodeapi64 WINE="$PWD/wine" OUT="$PWD/out/nvenc"
+
       - name: stage install
         run: |
           set -e
           make -C wine install DESTDIR="$PWD/stage"
+          make -C nvencodeapi64 WINE="$PWD/wine" OUT="$PWD/out/nvenc" DESTDIR="$PWD/stage" install
           find stage -type f -name '*.so' -exec sh -c \
             'file -b "$1" | grep -q ELF && strip --strip-unneeded "$1"' _ {} \;
           find stage/opt/wine-topaz/bin -type f -exec sh -c \
@@ -115,13 +119,17 @@ jobs:
           for m in nvcuda nvrtc64_130_0 cudart64_12; do
             cp wine/dlls/$m/x86_64-windows/$m.dll wine/dlls/$m/$m.so out/bridges/
           done
+          cp out/nvenc/x86_64-windows/nvencodeapi64.dll out/nvenc/x86_64-unix/nvencodeapi64.dll.so out/bridges/
           cat > out/bridges/README.txt <<'EOF'
           topaz-bridges — prebuilt Wine builtin modules for Topaz Video 1.7.2 on Linux
           Target: wine-11.22, commit c9afae1, x86_64 only.
           Built from https://github.com/HyperRamzey/topaz-video-linux with the
           repository's patches 0001-0004 applied.
-          Install into a wine build tree: dll/*.dll -> dlls/<module>/x86_64-windows/,
-          *.so -> dlls/<module>/. See the repository README for the full build.
+          Install into a wine build tree: nvcuda/nvrtc64_130_0/cudart64_12 .dll ->
+          dlls/<module>/x86_64-windows/, .so -> dlls/<module>/.
+          nvencodeapi64.dll and nvencodeapi64.dll.so are a fakedll pair that needs
+          WINEDLLPATH=<dir containing x86_64-windows and x86_64-unix> and the small
+          placeholder copied to the prefix's system32. See the README.
           EOF
           ( cd out/bridges && sha256sum *.dll *.so > SHA256SUMS )
           printf 'repo commit: %s\nwine commit: %s\ntarget: x86_64\n' \

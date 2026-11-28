@@ -60,6 +60,13 @@ own terms. They are included only as build inputs.
   project authors and licensed LGPL-2.1-or-later. Each patch is distributed
   under the same license as the file it modifies.
 
+* `nvencodeapi64/` - the nvEncodeAPI64 winelib DLL, vendored verbatim from
+  https://github.com/SveSop/nvenc (fetched 2026-11-28). Copyright (C) 2015
+  Michael Müller, Copyright (C) 2015 Sebastian Lackner, Copyright (C) 2025
+  Sveinar Søpler. LGPL-2.1-or-later; provenance and the file list are in
+  `nvencodeapi64/NOTICE`. The module resolves the host
+  `libnvidia-encode.so.1` with dlopen() and distributes no NVIDIA code.
+
 * The prebuilt packages published in Releases are builds of Wine
   (LGPL-2.1-or-later; source at https://gitlab.winehq.org/wine/wine plus the
   patches in this repository) with this project's bridge modules. They are

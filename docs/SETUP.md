@@ -938,10 +938,15 @@ server first; do not stack instances.
 * **torch/neuroserver GPU.** `neuroserver` loads its own statically linked CUDA runtime from
   an absolute path and reaches the driver through `cuGetExportTable`; a DLL override cannot
   redirect it, so its torch path reports no GPU. The `nvcuda` bridge does not change that.
-* **Video encoders.** The bundled ffmpeg has no working H.264/HEVC software encoder. `h264_mf`
-  fails in the external library; `hevc_mf`, `h264_nvenc` and `hevc_nvenc` fail with EINVAL
-  because NVENC needs `NvEncodeAPICreateInstance` from `nvcuda.dll`, which the bridge does not
-  export. FFV1, ProRes 4444, ProRes Proxy and EXR output are verified.
+* **Video encoders.** The bundled ffmpeg loads a separate `nvEncodeAPI64.dll` for NVENC; the
+  API is not part of `nvcuda.dll`, and without that DLL `h264_nvenc`/`hevc_nvenc` fail with
+  "Cannot load nvEncodeAPI64.dll" (which the encoder then reports as an out-of-date driver).
+  The `nvencodeapi64/` module in this repository is a winelib implementation of that DLL which
+  dlopens the host `libnvidia-encode.so.1`; build it with `make -C nvencodeapi64 WINE=<tree>`
+  (the release packages install it into `/opt/wine-topaz/lib/wine`). With it, HEVC and H.264
+  encode through the host GPU; `av1_nvenc` and the application's own export settings were not
+  tested. `h264_mf` still fails in the external library. FFV1, ProRes 4444, ProRes Proxy and
+  EXR output are verified.
 * **Log-encoded image output.** `zscale` (libzimg) fails under Wine even for PNG, and feeding
   `lutrgb` into the EXR encoder fails the same way.
 * **Aion 16X Slowmo.** Intermittent engine crash (exit 0, 5, 0 across three reference runs).

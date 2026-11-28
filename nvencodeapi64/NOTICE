@@ -1,0 +1,34 @@
+nvEncodeAPI64 - winelib DLL that gives Windows applications the NVENC API under Wine.
+
+Provenance
+==========
+
+Vendored verbatim from https://github.com/SveSop/nvenc, master tarball fetched on
+2026-11-28 (upstream files dated 2026-11-20; the repository's last push before the
+fetch was 2026-11-20T15:29:22Z). The commit SHA was not resolved by the fetch.
+
+Taken without modification:
+
+  dlls/nvencodeapi/nvencodeapi.c
+  dlls/nvencodeapi/nvencodeapi.spec
+  include/nvencodeapi.h
+  include/cuda.h
+  include/config.h
+
+Not taken: nvcuvid, nvml, nvapi, optix, the meson build files and the release
+scripts.
+
+Authors and license
+===================
+
+  nvencodeapi.c, nvencodeapi.h   Copyright (C) 2015 Michael Müller
+                                 Copyright (C) 2025 Sveinar Søpler
+  cuda.h                         Copyright (C) 2015 Sebastian Lackner
+                                 Copyright (C) 2025 Sveinar Søpler
+
+All files carry the GNU Lesser General Public License, version 2.1 or later, the
+same terms as the rest of this repository; the full text is in ../LICENSE.
+
+The module resolves libnvidia-encode.so.1 with dlopen() at run time. It does not
+link against, bundle or redistribute any NVIDIA library, header from the NVIDIA
+SDK, or NVIDIA driver component.

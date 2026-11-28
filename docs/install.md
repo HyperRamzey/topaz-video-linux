@@ -59,6 +59,10 @@ Phase 1 also creates the `Z:` drive mapping (`/`) if the prefix lacks it, becaus
 receives the Windows form of the payload path (`Z:\...\TopazVideo.msi`). Paths with spaces are
 passed as a single argument.
 
+After phase 1 the script installs the `nvEncodeAPI64` placeholder into `system32` when
+`nvencodeapi64/out/x86_64-windows/nvencodeapi64.dll` exists (built with
+`make -C nvencodeapi64 WINE=...`), so the bundled ffmpeg can encode H.264/HEVC through NVENC.
+
 A re-run after a successful install is a no-op: all phases report `skipped`, and only the
 three named cache entries are removed if they reappear.
 
