@@ -161,12 +161,14 @@ cd "$WINE"
 autoconf -f
 CC="ccache gcc" CXX="ccache g++" ./configure --disable-tests \
     --host=x86_64-pc-linux-gnu --build=x86_64-pc-linux-gnu \
-    --enable-archs=i386,x86_64
+    --enable-archs=x86_64
 make -j"$(nproc)"
 ```
 
-The architecture flags are mandatory. A bare `./configure` detects `host_cpu=i386`, builds a
-32-bit loader and then refuses the 64-bit prefix:
+Build x86_64 only. The prefix is 64-bit, and the bridge modules do not compile for i386:
+`nvcuda/pe/nvcuda.c` uses 64-bit pointer constants in its export table, which i686 rejects
+with "initializer element is not constant". Without `--host`, configure can infer the
+machine's default, build a 32-bit loader and then refuse the 64-bit prefix:
 
 ```text
 wine: '/home/sanjxz/Faugus/default' is a 64-bit installation,
@@ -176,7 +178,7 @@ wine: '/home/sanjxz/Faugus/default' is a 64-bit installation,
 Verify the configure result before building, and the Wine version after it:
 
 ```bash
-grep "PE_ARCHS" config.log | tail -2       # before make: expect PE_ARCHS=' i386 x86_64'
+grep "PE_ARCHS" config.log | tail -2       # before make: expect PE_ARCHS=' x86_64'
 ./wine --version                            # after make: expect wine-11.22
 ```
 

@@ -127,8 +127,9 @@ cp -r "$REPO/nvrtc"  dlls/nvrtc64_130_0
 cp -r "$REPO/cudart" dlls/cudart64_12
 rm -rf dlls/nvcuda/__pycache__ dlls/nvrtc64_130_0/__pycache__ dlls/cudart64_12/__pycache__
 autoconf -f
+# x86_64 only: the prefix is 64-bit and the bridge modules do not compile for i386.
 CC="ccache gcc" CXX="ccache g++" ./configure --disable-tests \
-    --host=x86_64-pc-linux-gnu --build=x86_64-pc-linux-gnu --enable-archs=i386,x86_64
+    --host=x86_64-pc-linux-gnu --build=x86_64-pc-linux-gnu --enable-archs=x86_64
 make -j"$(nproc)"
 
 # 4. Runtime dependency of the cudart bridge (CUDA 12.8, not the host 13.x)
