@@ -603,3 +603,33 @@ Root cause: `TUtils` opens libmpv with `hwdec=auto-safe`, the vendor `avcodec-61
 libdav1d, and FFmpeg 7.1's native AV1 decoder is hardware-only, which fails under Wine. Fixed
 by rebuilding the six 61-series DLLs with libdav1d + zlib (`tools/rebuild-preview-dlls.sh`);
 the export path keeps the 62-series set. Details in `docs/preview-av1-decode.md`.
+
+## Hardware decode and encode (2026-11-28)
+
+NVDEC and NVENC are not part of the `nvcuda` driver bridge: FFmpeg dlopens
+`nvcuvid.dll` and `nvEncodeAPI64.dll`, which are separate user-mode APIs. Both are now
+winelib modules vendored from SveSop's `nvenc` tree (`nvcuvid/`, `nvencodeapi64/`) that
+dlopen the host driver's `libnvcuvid.so.1` / `libnvidia-encode.so.1`.
+
+Traps hit and fixed:
+
+* `winegcc` without `--wine-objdir` silently builds against the *system* Wine headers and
+  import libraries; CI has no system Wine and died on `windef.h`. `--wine-objdir "$(WINE)"`
+  adds `-I$(WINE)/include` after `-Iinclude` and suppresses the default import libs, which
+  then have to be linked explicitly (`winecrt0`, `kernel32`, `ntdll`). A plain `make -C wine`
+  does not build those `.a` files; the Makefiles gain a `wine-implibs` prerequisite.
+* The fakedll pair is a 1.5 KB PE stub plus the ELF `.so`. LoadLibrary finds the stub via
+  `WINEDLLPATH`; GetProcAddress resolves against the `.so` exports. The prefix's `system32`
+  needs the stub, otherwise the load fails with "Cannot load nvcuvid.dll"; without it,
+  `WINEDLLOVERRIDES='nvcuvid,nvencodeapi64=b'` forces the builtin.
+* FFmpeg must be built against nv-codec-headers 13.1.15.0, the same NVENC API version the
+  winelib module writes the function list with; 12.2 headers shift the offsets. The `--hw`
+  flag of `tools/rebuild-preview-dlls.sh` pins that tarball.
+* Under Wine there is no D3D11/NVDEC interop, so mpv's `hwdec=auto-safe` selects the
+  copy-back variant (`av1-nvdec-copy`). Decode still runs on the GPU; the CPU moves NV12
+  frames. On GPUs without AV1 NVDEC it falls back to libdav1d.
+
+Verified: AV1 NVDEC is bit-exact against libdav1d (48/48 framemd5), `av1_nvenc`/`hevc_nvenc`/
+`h264_nvenc` encode with 100% GPU encoder utilisation, and the vendor 8.1 export ffmpeg uses
+the same modules with its untouched 62-series DLLs. Details in `docs/preview-av1-decode.md`
+and `work/hw-ffmpeg/NOTES.md`.

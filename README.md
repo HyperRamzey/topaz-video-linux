@@ -21,7 +21,7 @@ Wine 11.22 (commit `c9afae1`), prefix `~/Faugus/default`.
 | Launch and UI | Works. The OpenGL RHI repaints correctly; the Vulkan wined3d renderer reports the real GPU. |
 | Export | Verified end-to-end: a 2 s FFV1 1920x1080 yuv444p12le export produced 48 frames and decoded cleanly. |
 | Benchmark | The full model list runs (Process -> Benchmark, or Ctrl+B) and every row gets a result. Aion 16X Slowmo can report ERR after retries. |
-| GPU identity | `NVIDIA GeForce RTX 5070` with the correct LUID/serial. `computeLevel:0` and `cudaId:-1` remain in the app's GPU log line; inference no longer depends on that list. |
+| GPU identity | `NVIDIA GeForce RTX 5070` with the correct LUID/serial; the app's GPU line reports `computeLevel:1200`, `cudaId:0`. Inference selects TensorRT from the model manifest. |
 | GPU inference | TensorRT fp16/fp32 through the `nvcuda` bridge for every model that ships a TRT net: `nxl-1`, `nyx-2`, `hyp-1`, `pnat-1`, and `nyx-3` once its manifest advertises sm_120 (`1200`). `aion-1` has no TRT net and runs on onnx16. Throughput in `docs/PERFORMANCE.md` §10. |
 | CUDA driver bridge | 602 exports; device enumeration and a real kernel run (`RESULT: PASS`). |
 | CUDA runtime bridge | 288 exports, generated against CUDA 12.8; `cudaRuntimeGetVersion -> 12080`, device name correct. |
@@ -46,6 +46,7 @@ figures in `docs/PERFORMANCE.md` §1-9 are the pre-bridge baseline that §10 sup
 | `cudart/` | `cudart64_12.dll` bridge: runtime API, generated from the pinned CUDA 12.8 headers. |
 | `nvrtc/` | `nvrtc64_130_0.dll` bridge: JIT compiler forwarding to host `libnvrtc.so.13`. |
 | `nvencodeapi64/` | Vendored SveSop `nvEncodeAPI64` winelib DLL (LGPL-2.1+): the NVENC API the bundled ffmpeg loads, built against the same Wine tree. |
+| `nvcuvid/` | Vendored SveSop `nvcuvid` winelib DLL (LGPL-2.1+): the NVDEC/cuvid API behind `-hwaccel cuda` and the preview player's `av1_nvdec`. |
 | `probe/` | Standalone PE and native probes used as evidence (GPU, CUDA, DXGI, D3D11, window/input). |
 | `tools/qrc_extract.py`, `tools/qrc_patch.py` | List, extract and repack Qt resource entries inside the vendor executable. |
 | `tools/win_*.c` | Window enumeration/redraw/show probes kept from the UI investigation. |
@@ -133,9 +134,10 @@ CC="ccache gcc" CXX="ccache g++" ./configure --disable-tests \
     --host=x86_64-pc-linux-gnu --build=x86_64-pc-linux-gnu --enable-archs=x86_64
 make -j"$(nproc)"
 
-# Optional but recommended: NVENC for H.264/HEVC export (in the prebuilt packages).
-# run-topaz.sh adds the output to WINEDLLPATH automatically.
+# Optional but recommended: NVENC/NVDEC for hardware encode and decode
+# (in the prebuilt packages). run-topaz.sh adds the outputs to WINEDLLPATH.
 make -C "$REPO/nvencodeapi64" WINE="$WINE"
+make -C "$REPO/nvcuvid" WINE="$WINE"
 
 # 4. Runtime dependency of the cudart bridge (CUDA 12.8, not the host 13.x)
 "$REPO/cudart/fetch_sdk12.sh"
@@ -324,17 +326,26 @@ is described in [`docs/SETUP.md`](docs/SETUP.md) section 8.
   thumbnail: the vendor `avcodec-61.dll` has no software AV1 decoder, FFmpeg 7.1's native
   one is hardware-only, and `hwdec=auto-safe` cannot fall back under Wine.
   [`tools/rebuild-preview-dlls.sh`](tools/rebuild-preview-dlls.sh) rebuilds the 61-series
-  player DLLs with libdav1d and zlib; see
+  player DLLs with libdav1d and zlib; `--hw` adds NVDEC/NVENC so `hwdec=auto-safe` selects
+  `av1-nvdec-copy` and falls back to libdav1d on GPUs without AV1 decode. See
   [`docs/preview-av1-decode.md`](docs/preview-av1-decode.md). Export (62-series DLLs) is
   unaffected.
-* H.264/HEVC export goes through NVENC only when the vendored `nvencodeapi64` module is
-  present: the bundled ffmpeg loads a separate `nvEncodeAPI64.dll`, which `nvcuda` does not
-  provide. `make -C nvencodeapi64 WINE=...` builds it, and the prebuilt packages ship it.
-  Encoding was verified at the ffmpeg level (`h264_nvenc`, `hevc_nvenc`); the application's
-  own export path has not been re-verified with it yet. Log-encoded EXR output via `zscale`
-  also fails; FFV1, ProRes and EXR output are verified.
-* torch/`neuroserver` cannot use the bridge: it loads its own statically linked CUDA runtime
-  by absolute path, which a DLL override cannot redirect.
+* Hardware decode and encode need the vendored `nvcuvid` and `nvencodeapi64` modules: the
+  bundled ffmpeg loads separate `nvcuvid.dll`/`nvEncodeAPI64.dll`, which `nvcuda` does not
+  provide. `make -C nvcuvid WINE=...` and `make -C nvencodeapi64 WINE=...` build them, and
+  the prebuilt packages ship them. Verified at the ffmpeg level: AV1 NVDEC is bit-exact
+  against libdav1d, and `h264_nvenc`/`hevc_nvenc`/`av1_nvenc` encode 1080p with 100% GPU
+  encoder utilisation; the app's own preview player selects `av1-nvdec-copy`. Log-encoded
+  EXR output via `zscale` also fails; FFV1, ProRes and EXR output are verified.
+* torch on the GPU works through the bridge. `torch_cuda.dll` (torch 2.7.0+cu128) carries a
+  statically linked CUDA 12.8 runtime, but every driver entry point still goes through
+  `nvcuda.dll`, so the bridge sees the whole path. The one thing that blocked it was the
+  `c693336e-1121-df11-a8c3-68f355d89593` driver export table: the bridge answered it with a
+  zero-filled worker block, and the CUDA 12 launch path keeps device properties at worker+8
+  and its kernel registry at worker+0x28/+0x38, so the registry looked empty and every
+  launch fell back to `cuKernelGetFunction(host_stub)` and failed with `invalid resource
+  handle`. The table is now forwarded to the host driver, which serves it natively;
+  `torch.randn(1024, device="cuda")` completes and returns real values under Wine.
 * The Wine patches are version-specific and not upstreamed.
 
 Troubleshooting (submenu ghosting, hidden frames, "Model not found", DirectML device removal,
@@ -354,7 +365,8 @@ benchmark ERR, stale QML cache, shifted clicks) is a table in
 * [`docs/wine-d3d11-null-output-crash.md`](docs/wine-d3d11-null-output-crash.md) — upstream
   Wine bug report for patch 0003, with reproducer and observed outputs.
 * [`docs/preview-av1-decode.md`](docs/preview-av1-decode.md) — why AV1 previews showed a
-  single repeated frame, the libdav1d FFmpeg DLL rebuild and its verification.
+  single repeated frame, the libdav1d FFmpeg DLL rebuild, the optional NVDEC/NVENC hardware
+  build and the verification of all three.
 
 ## Redistribution note
 

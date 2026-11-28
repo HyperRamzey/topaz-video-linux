@@ -59,9 +59,11 @@ Phase 1 also creates the `Z:` drive mapping (`/`) if the prefix lacks it, becaus
 receives the Windows form of the payload path (`Z:\...\TopazVideo.msi`). Paths with spaces are
 passed as a single argument.
 
-After phase 1 the script installs the `nvEncodeAPI64` placeholder into `system32` when
-`nvencodeapi64/out/x86_64-windows/nvencodeapi64.dll` exists (built with
-`make -C nvencodeapi64 WINE=...`), so the bundled ffmpeg can encode H.264/HEVC through NVENC.
+After phase 1 the script installs the `nvEncodeAPI64` and `nvcuvid` placeholders into
+`system32` when `nvencodeapi64/out/x86_64-windows/nvencodeapi64.dll` and
+`nvcuvid/out/x86_64-windows/nvcuvid.dll` exist (built with
+`make -C nvencodeapi64 WINE=...` and `make -C nvcuvid WINE=...`), so the bundled ffmpeg can
+use NVENC and NVDEC through the host GPU.
 
 A re-run after a successful install is a no-op: all phases report `skipped`, and only the
 three named cache entries are removed if they reappear.
@@ -117,8 +119,11 @@ usual renderer/scene-graph overrides described in SETUP section 7.
 The preview player bundled by the installer has no software AV1 decoder, so AV1 sources show
 a black viewport and one repeated frame across the scrub strip. `install.sh` does not rebuild
 the player; [`tools/rebuild-preview-dlls.sh`](../tools/rebuild-preview-dlls.sh) builds the six
-61-series FFmpeg DLLs with libdav1d and zlib and deploys them with vendor backups. Details and
-verification are in [`preview-av1-decode.md`](preview-av1-decode.md).
+61-series FFmpeg DLLs with libdav1d and zlib and deploys them with vendor backups. Add `--hw`
+to enable NVDEC/NVENC in the player DLLs (hardware decode via `av1-nvdec-copy`, with
+libdav1d as the fallback on GPUs without AV1 decode); that also needs the `nvcuvid` and
+`nvencodeapi64` modules built from this repository. Details and verification are in
+[`preview-av1-decode.md`](preview-av1-decode.md).
 
 ## Verified behaviour
 

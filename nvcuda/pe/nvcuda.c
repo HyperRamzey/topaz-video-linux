@@ -13,6 +13,7 @@
  */
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "windows.h"
@@ -39,6 +40,45 @@ struct CUuuid_st
 #define NVCUDA_PROC_FOUND 0
 #define NVCUDA_PROC_SYMBOL_NOT_FOUND 1
 
+/* Opt-in compatibility mode: CUDA 12 runtimes resolve a host stub through
+ * cuKernelGetFunction(stub) when their loaded-kernel map misses, and the host
+ * driver rejects a PE stub with CUDA_ERROR_INVALID_HANDLE, which the runtime
+ * treats as fatal. Reporting the CUDA 12 library/kernel entry points as absent
+ * makes the runtime treat this as a pre-12 driver and use its classic
+ * cuModuleLoadData / cuModuleGetFunction path, which the host driver serves.
+ * Gated by NVCUDA_HIDE_CUDA12 so the default behaviour of the bridge is
+ * unchanged until the mode is validated. */
+static int hide_cuda12(void)
+{
+    static int cached = -1;
+
+    if (cached < 0)
+    {
+        const char *value = getenv( "NVCUDA_HIDE_CUDA12" );
+        cached = (value && value[0] && value[0] != '0') ? 1 : 0;
+    }
+    return cached;
+}
+
+static int cuda12_library_symbol( const char *symbol )
+{
+    static const char *const names[] =
+    {
+        "cuLibraryLoadData", "cuLibraryUnload", "cuLibraryGetModule",
+        "cuLibraryGetKernel", "cuLibraryGetKernelCount",
+        "cuLibraryEnumerateKernels", "cuLibraryGetGlobal",
+        "cuLibraryGetManaged", "cuLibraryGetTexRef", "cuLibraryGetSurfRef",
+        "cuLibraryGetUnifiedFunction",
+    };
+    unsigned int i;
+
+    for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+        if (!strcmp( symbol, names[i] )) return 1;
+    return 0;
+}
+
+static void caps_dump( const char *when );
+
 uint64_t nvcuda_invoke( const char *name, const uint64_t *args, uint32_t nargs )
 {
     struct nvcuda_invoke_params params;
@@ -57,6 +97,7 @@ uint64_t nvcuda_invoke( const char *name, const uint64_t *args, uint32_t nargs )
     if (WINE_UNIX_CALL( NVCUDA_UNIX_INVOKE, &params )) return NVCUDA_ERROR_NOT_FOUND;
     if (params.error) return NVCUDA_ERROR_NOT_FOUND;
 
+    if (!strcmp( name, "cuKernelGetFunction" )) caps_dump( "kernel-get" );
     return params.result;
 }
 
@@ -71,6 +112,66 @@ static void nvcuda_bridge_trace( const char *name )
     WINE_UNIX_CALL( NVCUDA_UNIX_TRACE, &params );
 }
 
+/* Diagnostic for handles the host driver rejects: resolve both the calling
+ * code and a pointer argument to module + RVA, and show the first word behind
+ * a readable pointer. Used by the cuKernelGetFunction stub while the CUkernel
+ * origin is unknown; cheap enough to leave in place behind NVCUDA_TRACE. */
+void nvcuda_trace_ptr( const char *what, const void *pc, const void *ptr )
+{
+    char label[320];
+    char path[MAX_PATH];
+    HMODULE module;
+    const char *name;
+    uintptr_t offset;
+
+    snprintf( label, sizeof(label), "%s caller=", what );
+
+    module = NULL;
+    if (pc && GetModuleHandleExA( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                  GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                  (const char *)pc, &module ) && module)
+    {
+        offset = (uintptr_t)pc - (uintptr_t)module;
+        GetModuleFileNameA( module, path, sizeof(path) );
+        name = strrchr( path, '\\' );
+        snprintf( label + strlen(label), sizeof(label) - strlen(label), "%s+%#lx",
+                  name ? name + 1 : path, (unsigned long)offset );
+    }
+    else
+        snprintf( label + strlen(label), sizeof(label) - strlen(label), "%p(no module)", pc );
+
+    snprintf( label + strlen(label), sizeof(label) - strlen(label), " ptr=%p", ptr );
+
+    module = NULL;
+    if (ptr && GetModuleHandleExA( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                   GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                   (const char *)ptr, &module ) && module)
+    {
+        offset = (uintptr_t)ptr - (uintptr_t)module;
+        GetModuleFileNameA( module, path, sizeof(path) );
+        name = strrchr( path, '\\' );
+        snprintf( label + strlen(label), sizeof(label) - strlen(label), " in %s+%#lx",
+                  name ? name + 1 : path, (unsigned long)offset );
+    }
+    else
+    {
+        MEMORY_BASIC_INFORMATION info;
+
+        if (ptr && !((uintptr_t)ptr & 7) &&
+            VirtualQuery( ptr, &info, sizeof(info) ) == sizeof(info) &&
+            info.State == MEM_COMMIT && !(info.Protect & (PAGE_NOACCESS | PAGE_GUARD)) &&
+            (((uintptr_t)ptr & 0xfff) <= 0xff0))
+            snprintf( label + strlen(label), sizeof(label) - strlen(label),
+                      " (not a module) data=%016llx",
+                      (unsigned long long)*(const uint64_t *)ptr );
+        else
+            snprintf( label + strlen(label), sizeof(label) - strlen(label),
+                      " (not a module)" );
+    }
+
+    nvcuda_bridge_trace( label );
+}
+
 CUresult CUDAAPI cuGetProcAddress( const char *symbol, void **pfn, int cuda_version,
                                    cuuint64_t flags, int *symbol_status )
 {
@@ -81,6 +182,16 @@ CUresult CUDAAPI cuGetProcAddress( const char *symbol, void **pfn, int cuda_vers
     (void)flags;
 
     if (!symbol || !pfn) return CUDA_ERROR_INVALID_VALUE;
+
+    if (hide_cuda12() && cuda12_library_symbol( symbol ))
+    {
+        char label[128];
+        snprintf( label, sizeof(label),
+                  "cuGetProcAddress(%s) -> hidden (NVCUDA_HIDE_CUDA12)", symbol );
+        nvcuda_bridge_trace( label );
+        if (symbol_status) *symbol_status = NVCUDA_PROC_SYMBOL_NOT_FOUND;
+        return CUDA_ERROR_NOT_FOUND;
+    }
 
     module = GetModuleHandleW( L"nvcuda.dll" );
     if (!module) return CUDA_ERROR_NOT_FOUND;
@@ -278,22 +389,39 @@ static void c693_init( void )
     c693_table[2] = (void *)c693_get_worker;   /* +0x10 */
 }
 
-/* The cudart interface table ("CTM") is not an array of interchangeable slots:
- * its first word is the interface version, and fixed offsets hold version
- * queries and a dispatch entry. aiengine's statically linked runtime reads it
- * and refuses the driver when the reported versions are too old:
+/* Two UUID-keyed interface tables share one layout but not one meaning.
+ *
+ * 6bd5fb6c-5bf4-e74a-8987-d93912fd9df9 is cudart's own interface (the same one
+ * ZLUDA calls CUDART_INTERFACE): slot 0 is the table size, 1/6/8 load a
+ * CUmodule from a fatbin wrapper, 2 returns the primary context, 4 retains the
+ * primary context, 7 and 12 are runtime helpers. Answering those slots with a
+ * fake success hands cudart a bogus CUmodule: it then caches nothing, and the
+ * first <<<>>> launch resolves the host stub through cuKernelGetFunction,
+ * which the host driver rejects with 400. Every slot therefore reports
+ * CUDA_ERROR_NOT_SUPPORTED, which sends cudart down its classic
+ * cuModuleLoadData/cuModuleGetFunction path - the one the host driver does
+ * serve.
+ *
+ * a094798c-2e74-2e74-93f2-0800200c0a66 is the table aiengine's statically
+ * linked runtime checks before it will use CUDA at all. It reads it as:
  *
  *   cmp qword ptr [rax], 30h          ; table[0]  = interface version
- *   call qword ptr [rax+10h]          ; +0x10     = caps query, version >= 487
- *   call qword ptr [rax+30h]          ; +0x30     = second caps query (>= 14)
+ *   call qword ptr [rax+10h]          ; +0x10     = buffer query, size >= 487
+ *   call qword ptr [rax+30h]          ; +0x30     = second buffer query (>= 14)
  *
- * Returning zero from those (what a plain stub does) makes the runtime report
+ * so slots 2 and 6 there answer with a buffer pointer and a size. Returning
+ * zero from those (what a plain stub does) makes the runtime report
  * CUDA_ERROR_INSUFFICIENT_DRIVER (35) and the app falls back to DirectML, which
  * is exactly the "CUDA ID: -1 / ComputeLevel: 0" it logs. */
 #define NVCUDA_CTM_VERSION 12080u
 #define NVCUDA_CTM_WORDS 64
 
-static uint64_t ctm_table[NVCUDA_CTM_WORDS];
+static uint64_t ctm_table[NVCUDA_CTM_WORDS];     /* a094798c: aiengine checks */
+static uint64_t cudart_table[NVCUDA_CTM_WORDS];  /* 6bd5fb6c: cudart interface */
+/* What *table was set to the last time 6bd5fb6c was served - either the host
+ * driver's own table image or cudart_table. The attestation HMAC hashes this
+ * pointer, so it must track whichever table the shim actually received. */
+static const void *cudart_table_served;
 
 static int writable_u64( const void *p )
 {
@@ -324,6 +452,21 @@ static int writable_u64( const void *p )
  * faults at 0x3080.) */
 static uint8_t ctm_caps[0x1000];
 
+/* Temporary diagnostic: show the first words of the buffer the runtime
+ * receives from the a094798c table, so we can tell whether it publishes
+ * host-stub registration data there. */
+static void caps_dump( const char *when )
+{
+    char label[512];
+    unsigned int i, n = 0;
+
+    n += snprintf( label + n, sizeof(label) - n, "caps@%s", when );
+    for (i = 0; i < 32 && n + 20 < sizeof(label); i++)
+        n += snprintf( label + n, sizeof(label) - n, " %016llx",
+                       (unsigned long long)((const uint64_t *)ctm_caps)[i] );
+    nvcuda_bridge_trace( label );
+}
+
 static CUresult CUDAAPI ctm_caps_query( void *a, void *b )
 {
     char label[128];
@@ -333,6 +476,61 @@ static CUresult CUDAAPI ctm_caps_query( void *a, void *b )
     snprintf( label, sizeof(label), "ctm_caps_query(out=%p ver=%p) -> caps=%p v=%u",
               a, b, (void *)ctm_caps, (unsigned)NVCUDA_CTM_VERSION );
     nvcuda_bridge_trace( label );
+    caps_dump( "after-query" );
+    return CUDA_SUCCESS;
+}
+
+/* ---- 6bd5fb6c (cudart interface) slots with real host behaviour ----
+ *
+ * Slot 2 is cudart's primary-context getter: it stores the returned CUcontext
+ * in a field and hands that same pointer back to every later driver call, so
+ * the address has to be the host's primary context (the address spaces are
+ * shared, so the pointer can be passed straight through). Slots 4, 7 and 12
+ * retain with flags / per-thread hook / compiler loader: the first forwards to
+ * the host, the other two are safe no-ops on a driver that does not attach
+ * device code through this table. The module loader slots (1, 6, 8) stay at
+ * CUDA_ERROR_NOT_SUPPORTED so cudart uses cuModuleLoadData instead. */
+static CUresult CUDAAPI cudart_get_primary_ctx( uint64_t pctx, uint64_t dev )
+{
+    uint64_t args[2];
+    char label[128];
+    CUresult result;
+
+    args[0] = pctx;
+    args[1] = (uint64_t)(int64_t)(int32_t)dev;
+    result = (CUresult)nvcuda_invoke( "cuDevicePrimaryCtxRetain", args, 2 );
+
+    snprintf( label, sizeof(label), "cudart_get_primary_ctx(out=%#lx dev=%d) -> %d",
+              (unsigned long)pctx, (int)(int32_t)dev, (int)result );
+    nvcuda_bridge_trace( label );
+    return result;
+}
+
+static CUresult CUDAAPI cudart_retain_with_flags( uint64_t dev, uint64_t flags )
+{
+    uint64_t args[2], ctx = 0;
+    char label[128];
+    CUresult result;
+
+    args[0] = (uint64_t)(uintptr_t)&ctx;
+    args[1] = (uint64_t)(int64_t)(int32_t)dev;
+    result = (CUresult)nvcuda_invoke( "cuDevicePrimaryCtxRetain", args, 2 );
+    if (result == CUDA_SUCCESS)
+    {
+        args[0] = (uint64_t)(int64_t)(int32_t)dev;
+        args[1] = flags;
+        result = (CUresult)nvcuda_invoke( "cuDevicePrimaryCtxSetFlags", args, 2 );
+    }
+
+    snprintf( label, sizeof(label), "cudart_retain_with_flags(dev=%d flags=%#lx) -> %d",
+              (int)(int32_t)dev, (unsigned long)flags, (int)result );
+    nvcuda_bridge_trace( label );
+    return result;
+}
+
+static CUresult CUDAAPI cudart_noop( void )
+{
+    nvcuda_bridge_trace( "cudart_noop" );
     return CUDA_SUCCESS;
 }
 
@@ -515,16 +713,39 @@ static CUresult CUDAAPI ctm_dispatch( unsigned int index, uint64_t a, uint64_t b
     return CUDA_ERROR_NOT_SUPPORTED;
 }
 
-static void ctm_init( void )
+static void ctm_init( uint64_t *table, int with_buffer_queries )
 {
     uint32_t i;
 
-    memset( ctm_table, 0, sizeof(ctm_table) );
-    for (i = 1; i < NVCUDA_CTM_WORDS; i++) ctm_table[i] = (uint64_t)ctm_slots[i];
+    memset( table, 0, NVCUDA_CTM_WORDS * sizeof(*table) );
+    for (i = 1; i < NVCUDA_CTM_WORDS; i++) table[i] = (uint64_t)ctm_slots[i];
     /* [0] is a value, not a function pointer */
-    ctm_table[0] = NVCUDA_CTM_VERSION;
-    ctm_table[2] = (uint64_t)(uintptr_t)ctm_caps_query;   /* +0x10 */
-    ctm_table[6] = (uint64_t)(uintptr_t)ctm_caps_query;   /* +0x30 */
+    table[0] = NVCUDA_CTM_VERSION;
+    if (with_buffer_queries)
+    {
+        table[2] = (uint64_t)(uintptr_t)ctm_caps_query;   /* +0x10 */
+        table[6] = (uint64_t)(uintptr_t)ctm_caps_query;   /* +0x30 */
+    }
+}
+
+/* The 6bd5fb6c table: cudart's own interface. Its init path calls slot 2 for
+ * the primary context before anything else and gives up on CUDA entirely if
+ * that fails (torch then reports cuda_available False), so slots 2, 4, 7 and
+ * 12 carry real behaviour. The module-loader slots 1, 6 and 8 stay at
+ * CUDA_ERROR_NOT_SUPPORTED so cudart loads kernels through the classic
+ * cuModuleLoadData / cuModuleGetFunction path instead of the fatbin wrapper,
+ * which the bridge cannot parse yet. */
+static void cudart_init( void )
+{
+    uint32_t i;
+
+    memset( cudart_table, 0, sizeof(cudart_table) );
+    for (i = 1; i < NVCUDA_CTM_WORDS; i++) cudart_table[i] = (uint64_t)ctm_slots[i];
+    cudart_table[0] = NVCUDA_CTM_VERSION;
+    cudart_table[2] = (uint64_t)(uintptr_t)cudart_get_primary_ctx;        /* +0x10 */
+    cudart_table[4] = (uint64_t)(uintptr_t)cudart_retain_with_flags;      /* +0x20 */
+    cudart_table[7] = (uint64_t)(uintptr_t)cudart_noop;                   /* +0x38 */
+    cudart_table[12] = (uint64_t)(uintptr_t)cudart_noop;                  /* +0x60 */
 }
 
 /* ---- driver attestation table (d4082055-bde6-704b-8d34-ba123c66e1f2) ----
@@ -538,6 +759,15 @@ static void ctm_init( void )
  * state 2 and every later CUDA entry point - cuD3D11GetDevice included -
  * returns the error before it runs. That is what keeps the engine at
  * "CUDA ID: -1 / ComputeLevel: 0" and off the TensorRT backend.
+ *
+ * NVIDIA's own cudart (12.8) runs the same handshake with a different API
+ * version triplet: it calls entry 1 with 12080, 12081 and 12082 and compares
+ * the third answer, reporting cudaErrorSoftwareValidityNotEstablished (103,
+ * "integrity checks failed") on a mismatch. The version is whatever the
+ * caller passes in the first argument and is part of the hashed message, so
+ * the slot answers any requested version rather than a fixed 12092. (The
+ * check runs before cudart will call cuDeviceGetCount at all, which is why a
+ * torch import failed before reaching the driver.)
  *
  * The hash reproduces aiengine's own construction (sub_1800A7E00 reset,
  * sub_1800A7F80/A7E40 update, sub_1800A7D90 final): a 16-byte block
@@ -712,12 +942,12 @@ static CUresult CUDAAPI attest_slot1( uint64_t index, uint64_t when, void *out )
 {
     uint8_t msg[48 + 28 * 64];
     uint8_t digest[16];
-    uint32_t driver_version = 0, version = 12092, pid, tid;
+    uint32_t driver_version = 0, version = (uint32_t)index, pid, tid;
     uint64_t args[3], value;
     int count = 0, i;
     unsigned len = 48;
 
-    if (index != 12092 || !out) return CUDA_SUCCESS;
+    if (!out) return CUDA_SUCCESS;
 
     args[0] = (uint64_t)(uintptr_t)&driver_version;
     nvcuda_invoke( "cuDriverGetVersion", args, 1 );
@@ -734,7 +964,7 @@ static CUresult CUDAAPI attest_slot1( uint64_t index, uint64_t when, void *out )
     memcpy( msg + 4, &version, 4 );
     memcpy( msg + 8, &pid, 4 );
     memcpy( msg + 12, &tid, 4 );
-    value = (uint64_t)(uintptr_t)ctm_table;
+    value = (uint64_t)(uintptr_t)(cudart_table_served ? cudart_table_served : (const void *)cudart_table);
     memcpy( msg + 16, &value, 8 );
     value = (uint64_t)(uintptr_t)attest_table;
     memcpy( msg + 24, &value, 8 );
@@ -776,7 +1006,12 @@ static CUresult CUDAAPI attest_slot1( uint64_t index, uint64_t when, void *out )
 
     attest_hmac( digest, msg, len );
     memcpy( out, digest, 16 );
-    nvcuda_bridge_trace( "attest_slot1(12092)" );
+    {
+        char label[64];
+
+        snprintf( label, sizeof(label), "attest_slot1(%u)", (unsigned)version );
+        nvcuda_bridge_trace( label );
+    }
     return CUDA_SUCCESS;
 }
 
@@ -1090,13 +1325,29 @@ CUresult CUDAAPI cuGetExportTable( const void **table, const struct CUuuid_st *u
 
     for (i = 0; i < NVCUDA_EXPORT_SLOTS; i++) export_table[i] = (void *)export_table_slot;
 
-    /* 6bd5fb6c-5bf4-e74a-8987-d93912fd9df9 is the cudart interface table */
+    /* 6bd5fb6c-5bf4-e74a-8987-d93912fd9df9 is cudart's private interface. The
+     * Linux driver implements it too (cudart_mimir talks to it natively), and
+     * its get_module_from_cubin registers the fatbin's host stubs with the
+     * driver - which is exactly what cuKernelGetFunction needs to resolve a
+     * kernel handle that equals a host stub address. So serve the bridged
+     * host table when the driver has one, and fall back to cudart_table
+     * (real primary-context helpers, module loading left unsupported). */
     if (uuid && ((const unsigned char *)uuid)[0] == 0x6b && ((const unsigned char *)uuid)[1] == 0xd5 &&
         ((const unsigned char *)uuid)[2] == 0xfb && ((const unsigned char *)uuid)[3] == 0x6c)
     {
-        ctm_init();
-        *table = ctm_table;
-        nvcuda_bridge_trace( "cuGetExportTable(served-ctm)" );
+        const void *host_table = forward_export_table( uuid );
+
+        if (host_table)
+        {
+            *table = (void *)host_table;
+            cudart_table_served = host_table;
+            nvcuda_bridge_trace( "cuGetExportTable(served-cudart-host)" );
+            return CUDA_SUCCESS;
+        }
+        cudart_init();
+        *table = cudart_table;
+        cudart_table_served = cudart_table;
+        nvcuda_bridge_trace( "cuGetExportTable(served-cudart)" );
         return CUDA_SUCCESS;
     }
 
@@ -1112,17 +1363,32 @@ CUresult CUDAAPI cuGetExportTable( const void **table, const struct CUuuid_st *u
     if (uuid && ((const unsigned char *)uuid)[0] == 0xa0 && ((const unsigned char *)uuid)[1] == 0x94 &&
         ((const unsigned char *)uuid)[2] == 0x79 && ((const unsigned char *)uuid)[3] == 0x8c)
     {
-        ctm_init();
+        ctm_init( ctm_table, 1 );
         *table = ctm_table;
         nvcuda_bridge_trace( "cuGetExportTable(served-ctm-a094)" );
         return CUDA_SUCCESS;
     }
 
-    /* c693336e-1121-df11-a8c3-68f355d89593 is the shim's worker table; its
-     * entry 2 must return a usable worker block (see c693_get_worker). */
+    /* c693336e-1121-df11-a8c3-68f355d89593 is the worker table. The host
+     * driver serves it, and its slot 2 returns the driver's own worker block,
+     * which a CUDA 12 runtime stores device state in: the launch path reads
+     * device properties at +8 and its kernel registry at +0x28/+0x38 from the
+     * pointer slot 2 hands back. A zero-filled stand-in therefore makes the
+     * runtime's registry look empty and its device properties null, and the
+     * first <<<>>> launch either falls back to cuKernelGetFunction with a host
+     * stub or faults. Forward the host table; keep the static worker only for
+     * a host that does not serve the GUID. */
     if (uuid && ((const unsigned char *)uuid)[0] == 0xc6 && ((const unsigned char *)uuid)[1] == 0x93 &&
         ((const unsigned char *)uuid)[2] == 0x33 && ((const unsigned char *)uuid)[3] == 0x6e)
     {
+        const void *host_table = forward_export_table( uuid );
+
+        if (host_table)
+        {
+            *table = (void *)host_table;
+            nvcuda_bridge_trace( "cuGetExportTable(served-c693-host)" );
+            return CUDA_SUCCESS;
+        }
         c693_init();
         *table = c693_table;
         nvcuda_bridge_trace( "cuGetExportTable(served-c693)" );

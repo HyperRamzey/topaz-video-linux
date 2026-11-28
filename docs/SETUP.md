@@ -185,7 +185,26 @@ grep "PE_ARCHS" config.log | tail -2       # before make: expect PE_ARCHS=' x86_
 If you change architecture options after a build, run `make clean` first; otherwise i386 host
 objects remain and the link fails with an architecture mismatch (documented in `NOTES.md`).
 
-### 3.5 Incremental rebuilds
+### 3.5 NVENC and NVDEC modules (optional)
+
+Hardware encode and decode are not part of the `nvcuda`/`cudart`/`nvrtc` bridges: the bundled
+ffmpeg loads `nvEncodeAPI64.dll` and `nvcuvid.dll` separately. The `nvencodeapi64/` and
+`nvcuvid/` directories are winelib modules that dlopen the host `libnvidia-encode.so.1` and
+`libnvcuvid.so.1`. Build them against the same tree after the build above; the Makefiles
+build the winelib import libraries they need through their `wine-implibs` prerequisite:
+
+```bash
+make -C "$REPO/nvencodeapi64" WINE="$WINE"
+make -C "$REPO/nvcuvid" WINE="$WINE"
+```
+
+`run-topaz.sh` adds both `out/` directories to `WINEDLLPATH` when they exist. `install.sh`
+copies the small PE placeholders into the prefix's `system32`; for a manual setup copy
+`nvencodeapi64/out/x86_64-windows/nvencodeapi64.dll` and
+`nvcuvid/out/x86_64-windows/nvcuvid.dll` there yourself. Without the placeholders,
+`WINEDLLOVERRIDES='nvcuvid,nvencodeapi64=b'` also forces the builtin path.
+
+### 3.6 Incremental rebuilds
 
 If you apply 0003 or 0004 after the initial build:
 
@@ -210,14 +229,14 @@ The in-tree Wine used by `run-topaz.sh` loads the unix library from
 required for that launcher. Do not mix a system Wine with an in-tree `winex11.so` from a
 different revision.
 
-### 3.6 Note on the verified Wine tree
+### 3.7 Note on the verified Wine tree
 
 The Wine tree on the reference machine carries additional local modifications for other
 investigations (`dlls/ntdll/loader.c`, `dlls/ntdll/signal_x86_64.c`, `dlls/win32u/window.c`,
 and some i386 program builds). They are **not** part of this project and are not in
 `patches/`. A clean reproduction uses only patches 0001-0004.
 
-### 3.7 Build gate
+### 3.8 Build gate
 
 `lint.sh` checks the MSI patch shape and performs the authoritative object build:
 
@@ -866,6 +885,7 @@ in `NOTES.md`.
 | Window is black, or paints once and then goes stale | Wrong Qt Quick backend | `QSG_RHI_BACKEND=opengl`; software only for Xvfb (section 7). |
 | Combo boxes and menus stay invisible until a resize | D3D11 or software RHI does not repaint | Same as above. |
 | GPU name reports `NVIDIA GeForce GTX 470` | Wine's GL wined3d guesses the card | `WINE_D3D_CONFIG=renderer=vulkan`. |
+| `-hwaccel cuda` fails with `Cannot load nvcuvid.dll`, or `*_nvenc` reports an out-of-date driver | The `nvcuvid`/`nvencodeapi64` winelib modules are missing or not visible to the app | Build both modules (3.5), keep their PE placeholders in `system32`, and launch through `run-topaz.sh` (or set `WINEDLLPATH` to both `out/` directories). |
 | Export page stays visible after closing, or clicks hit the main window | Hidden child window composited into the toplevel | Apply Wine 0004 and QML 0005, clear the QML cache (9.2). |
 | Clicks land away from the pointer | Wine's cached window rect is stale, often after an off-screen restore | Reset `appWindowPosX/Y` to 100 (section 5.6, 9.3). |
 | `Model not found` | Weight or descriptor missing, wrong model folder, or download blocked | Check the ProgramData models tree and `veaiDataFolder`; ensure egress; first use downloads the weight (9.4). |
@@ -937,23 +957,35 @@ server first; do not stack instances.
 
 ## 10. Known limitations
 
-* **GPU identity vs backend.** The app still builds its GPU list from `aiengine`'s
-  D3D12/DirectML enumeration and logs `computeLevel:0`, `cudaId:-1`. That does not gate
-  inference: the engine picks a TensorRT backend from each model manifest's capability list,
-  and `cuGetExportTable` forwarding in the `nvcuda` bridge lets TensorRT build and load engines
-  on sm_120. Measured results are in `docs/PERFORMANCE.md` §10.
-* **torch/neuroserver GPU.** `neuroserver` loads its own statically linked CUDA runtime from
-  an absolute path and reaches the driver through `cuGetExportTable`; a DLL override cannot
-  redirect it, so its torch path reports no GPU. The `nvcuda` bridge does not change that.
-* **Video encoders.** The bundled ffmpeg loads a separate `nvEncodeAPI64.dll` for NVENC; the
-  API is not part of `nvcuda.dll`, and without that DLL `h264_nvenc`/`hevc_nvenc` fail with
-  "Cannot load nvEncodeAPI64.dll" (which the encoder then reports as an out-of-date driver).
-  The `nvencodeapi64/` module in this repository is a winelib implementation of that DLL which
-  dlopens the host `libnvidia-encode.so.1`; build it with `make -C nvencodeapi64 WINE=<tree>`
-  (the release packages install it into `/opt/wine-topaz/lib/wine`). With it, HEVC and H.264
-  encode through the host GPU; `av1_nvenc` and the application's own export settings were not
-  tested. `h264_mf` still fails in the external library. FFV1, ProRes 4444, ProRes Proxy and
-  EXR output are verified.
+* **GPU identity vs backend.** The app builds its GPU list from `aiengine`'s D3D12/DirectML
+  enumeration and maps the adapter to a CUDA ordinal through the LUID; with the bridge in
+  place the GPU line reports `computeLevel:1200`, `cudaId:0`, `NVIDIA GeForce RTX 5070`.
+  Inference additionally selects a TensorRT backend from each model manifest's capability
+  list, and `cuGetExportTable` forwarding in the `nvcuda` bridge lets TensorRT build and load
+  engines on sm_120. Measured results are in `docs/PERFORMANCE.md` §10.
+* **torch/neuroserver GPU.** torch 2.7.0+cu128 (the runtime `neuroserver` embeds) carries a
+  statically linked CUDA 12.8 runtime inside `torch_cuda.dll`, but every driver call still
+  goes through `nvcuda.dll`, so the bridge serves it. It used to fail with `CUDA error:
+  invalid resource handle` on the first kernel launch: the bridge answered the
+  `c693336e-1121-df11-a8c3-68f355d89593` export table with a zero-filled worker block, and
+  the CUDA 12 launch path keeps device properties at worker+8 and the kernel registry at
+  worker+0x28/+0x38. The bridge now forwards that table to the host driver (which serves it)
+  and only falls back to the static worker when the host does not; `torch.randn(1024,
+  device="cuda")` and kernel launches complete under Wine.
+* **Video encoders and decoders.** The bundled ffmpeg loads separate `nvEncodeAPI64.dll` and
+  `nvcuvid.dll` for NVENC and NVDEC; neither API is part of `nvcuda.dll`. Without them
+  `h264_nvenc`/`hevc_nvenc` fail with "Cannot load nvEncodeAPI64.dll" and `-hwaccel cuda`
+  reports "Cannot load nvcuvid.dll". The `nvencodeapi64/` and `nvcuvid/` modules in this
+  repository are winelib implementations that dlopen the host `libnvidia-encode.so.1` and
+  `libnvcuvid.so.1`; build them with `make -C nvencodeapi64 WINE=<tree>` and
+  `make -C nvcuvid WINE=<tree>` (the release packages install them into
+  `/opt/wine-topaz/lib/wine`). With them, H.264, HEVC and AV1 encode through the host GPU
+  (30-frame 1080p encodes, `av1_nvenc` re-verified at 1800 frames), and AV1 NVDEC decodes
+  bit-exactly against libdav1d. The preview player picks `av1-nvdec-copy` when the 61-series
+  DLLs are rebuilt with `tools/rebuild-preview-dlls.sh --hw`; details in
+  `docs/preview-av1-decode.md`. Direct D3D11/NVDEC interop is unavailable under Wine, so the
+  copy-back hwaccel is used. `h264_mf` still fails in the external library. FFV1, ProRes 4444,
+  ProRes Proxy and EXR output are verified.
 * **Log-encoded image output.** `zscale` (libzimg) fails under Wine even for PNG, and feeding
   `lutrgb` into the EXR encoder fails the same way.
 * **Aion 16X Slowmo.** Intermittent engine crash (exit 0, 5, 0 across three reference runs).

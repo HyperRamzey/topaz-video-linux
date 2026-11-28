@@ -271,6 +271,14 @@ touching the shipped binaries.
 
 ## Why torch cannot see the GPU (root cause, found by tracing the bridge)
 
+> **Resolved in a later session.** torch's GPU path works: `torch.randn(1024, device="cuda")`
+> returns real values under Wine. The missing piece was a third driver export table,
+> `c693336e-1121-df11-a8c3-68f355d89593`: the CUDA 12 launch path stores device properties at
+> worker+8 and its kernel registry at worker+0x28/+0x38 of the block that table's slot 2 hands
+> back, so the zero-filled stand-in the bridge served made the registry look empty and every
+> launch fell back to `cuKernelGetFunction(host_stub)` -> 400 (`invalid resource handle`).
+> Forwarding that table to the host driver, which serves it, fixes the launch path.
+
 torch loads `C:\windows\system32\nvcuda.dll` - my bridge - and PyTorch still
 reports no driver. NVCUDA_TRACE showed cudart's actual call sequence:
 

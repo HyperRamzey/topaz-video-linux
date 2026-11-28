@@ -2988,9 +2988,13 @@ CUresult CUDAAPI cuKernelGetAttribute( int *pi, CUfunction_attribute attrib, CUk
 }
 
 #undef cuKernelGetFunction
+extern void nvcuda_trace_ptr( const char *what, const void *pc, const void *ptr );
 CUresult CUDAAPI cuKernelGetFunction( CUfunction *pFunc, CUkernel kernel )
 {
     uint64_t a[2];
+
+    nvcuda_trace_ptr( "cuKernelGetFunction", __builtin_return_address( 0 ),
+                      (const void *)kernel );
 
     a[0] = (uint64_t)(uintptr_t)pFunc;
     a[1] = (uint64_t)(uintptr_t)kernel;
