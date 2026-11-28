@@ -1,0 +1,44 @@
+nvcuvid - winelib DLL that gives Windows applications the NVDEC (CUVID) API under Wine.
+
+Provenance
+==========
+
+Vendored verbatim from https://github.com/SveSop/nvenc, master tarball fetched on
+2026-11-28. Upstream commit 096df0b1238f4e6ccfffb92fb30e132b0a169df8, committed
+2026-11-20T15:29:22Z ("Merge pull request #2 from ismail-bahloul/fix-getinputformats").
+Tarball sha256:
+aab3b9ad5aee34db6860687346d16b8bdb3510422fc3a0acbd1d273292d23a5e
+
+The nvcuvid module is NOT part of https://github.com/SveSop/nvidia-libs itself;
+that repository is a wrapper whose nvenc submodule points at SveSop/nvenc, and its
+README lists "nvcuvid/nvencodeapi (wine-staging + development - SveSop/nvenc)".
+This is the same upstream and commit from which ../nvencodeapi64 was vendored.
+
+Taken without modification:
+
+  dlls/nvcuvid/nvcuvid.c
+  dlls/nvcuvid/nvcuvid.spec
+  include/nvcuvid.h
+  include/cuviddec.h
+  include/cuda.h
+  include/config.h
+
+Not taken: nvencodeapi, the nvcuvid_fdll/nvencodeapi_fdll version resources, the
+meson build files and the release scripts.
+
+Authors and license
+===================
+
+  nvcuvid.c                      Copyright (C) 2015 Michael Müller
+  nvcuvid.h                      Copyright (C) 2015 Michael Müller
+                                 Copyright (C) 2025 Sveinar Søpler
+  cuviddec.h                     Copyright (C) 2015 Michael Müller
+  cuda.h                         Copyright (C) 2015 Sebastian Lackner
+                                 Copyright (C) 2025 Sveinar Søpler
+
+All files carry the GNU Lesser General Public License, version 2.1 or later, the
+same terms as the rest of this repository; the full text is in ../LICENSE.
+
+The module resolves libnvcuvid.so.1 with dlopen() at run time. It does not link
+against, bundle or redistribute any NVIDIA library, header from the NVIDIA SDK,
+or NVIDIA driver component.

@@ -369,15 +369,23 @@ phase_wineboot() {
     log "    done"
 }
 
-ensure_nvenc_placeholder() {
-    local ph=$REPO/nvencodeapi64/out/x86_64-windows/nvencodeapi64.dll
-    [[ -f $ph ]] || return 0
-    [[ -f $PREFIX/system.reg ]] || return 0
-    [[ -f $PREFIX/drive_c/windows/system32/nvencodeapi64.dll ]] && return 0
-    log "==> NVENC: installing the nvEncodeAPI64 placeholder"
-    if ((DRY_RUN == 0)); then
-        cp -- "$ph" "$PREFIX/drive_c/windows/system32/nvencodeapi64.dll"
-    fi
+ensure_nv_codec_placeholders() {
+    local name ph dest installed=0
+    for name in nvencodeapi64 nvcuvid; do
+        ph=$REPO/$name/out/x86_64-windows/$name.dll
+        dest=$PREFIX/drive_c/windows/system32/$name.dll
+        [[ -f $ph ]] || continue
+        [[ -f $PREFIX/system.reg ]] || return 0
+        [[ -f $dest ]] && continue
+        if ((installed == 0)); then
+            log "==> NV codecs: installing the NVIDIA DLL placeholders"
+            installed=1
+        fi
+        log "    $name.dll"
+        if ((DRY_RUN == 0)); then
+            cp -- "$ph" "$dest"
+        fi
+    done
 }
 
 phase_vcrun() {
@@ -684,7 +692,7 @@ main() {
     print_banner
     print_plan
     phase_wineboot
-    ensure_nvenc_placeholder
+    ensure_nv_codec_placeholders
     phase_vcrun
     phase_install
     phase_repack

@@ -67,11 +67,20 @@ cd "$WINE" || exit 1
 # hard-coded -all silently swallowed that.
 env_args=(WINEPREFIX="$PREFIX" WINEDEBUG="${WINEDEBUG:--all}"
           WINE_D3D_CONFIG="${WINE_D3D_CONFIG:-renderer=vulkan}")
-# The NVENC fakedll pair lives beside this script when it was built with
-# "make -C nvencodeapi64 WINE=...". An installed wine finds its own copy in
-# lib/wine and does not need this; a build tree has no lib/wine.
+# The NVENC/NVDEC fakedll pairs live beside this script when they were built
+# with "make -C nvencodeapi64 WINE=..." or "make -C nvcuvid WINE=...". An
+# installed wine finds its own copy in lib/wine and does not need this; a build
+# tree has no lib/wine. Both directories must go into one WINEDLLPATH entry:
+# a second env_args WINEDLLPATH would replace the first, not extend it.
+dll_paths=
 if [ -f "$REPO/nvencodeapi64/out/x86_64-unix/nvencodeapi64.dll.so" ]; then
-    env_args+=("WINEDLLPATH=${WINEDLLPATH:+$WINEDLLPATH:}$REPO/nvencodeapi64/out")
+    dll_paths=$REPO/nvencodeapi64/out
+fi
+if [ -f "$REPO/nvcuvid/out/x86_64-unix/nvcuvid.dll.so" ]; then
+    dll_paths=${dll_paths:+$dll_paths:}$REPO/nvcuvid/out
+fi
+if [ -n "$dll_paths" ]; then
+    env_args+=("WINEDLLPATH=${WINEDLLPATH:+$WINEDLLPATH:}$dll_paths")
 fi
 # QT_QUICK_BACKEND=software is an explicit override for headless runs;
 # otherwise use the OpenGL RHI backend, the one that repaints correctly.
