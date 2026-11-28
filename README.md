@@ -338,3 +338,12 @@ benchmark ERR, stale QML cache, shifted clicks) is a table in
 
 The repository must not ship vendor binaries, QML, model weights or licence material. All of
 those are extracted locally from an installer you provide and stay out of version control.
+
+## License
+
+Project code (bridge modules, tools, patches, profiles) is LGPL-2.1-or-later, to stay
+compatible with Wine. [`LICENSE`](LICENSE) carries the full text, the third-party exceptions
+(the NVIDIA CUDA 12.8 headers and the FFmpeg nv-codec-headers file in `nvcuda/data/`) and the
+notice that Topaz Video and its model names belong to Topaz Labs, LLC, that this project is
+independent and unaffiliated, and that no vendor binary, QML, model or licence material is
+distributed here.

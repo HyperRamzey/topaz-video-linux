@@ -141,6 +141,7 @@ jobs:
           echo "packaging wine-topaz $ver"
 
           mkdir -p out/wine
+          install -D -m644 LICENSE stage/opt/wine-topaz/share/doc/wine-topaz/copyright
           tar -I 'zstd -19 -T0' -cf "out/wine/wine-topaz-${ver}-x86_64.tar.zst" -C stage opt
 
           mkdir -p out/wine/deb/DEBIAN out/wine/deb/usr/bin
