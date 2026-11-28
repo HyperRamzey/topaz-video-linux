@@ -1,0 +1,5 @@
+--target=x86_64-w64-windows-gnu
+-I/home/sanjxz/work/wine-build/wine-master/include
+-I/mnt/aosp/Projects/topaz-linux/cudart
+-I/mnt/aosp/Projects/topaz-linux/cudart/pe
+-D__WINESRC__

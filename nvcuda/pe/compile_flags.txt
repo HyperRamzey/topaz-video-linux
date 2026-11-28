@@ -1,0 +1,8 @@
+-xc
+--target=x86_64-w64-mingw32
+-D__WINE_PE_BUILD
+-I/home/sanjxz/work/wine-build/wine-master/include
+-I/opt/cuda/include
+-isystem
+/usr/x86_64-w64-mingw32/include
+-I..

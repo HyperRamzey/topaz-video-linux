@@ -1,0 +1,6 @@
+-xc
+-DWINE_UNIX_LIB
+-D__WINESRC__
+-I/home/sanjxz/work/wine-build/wine-master/include
+-I/home/sanjxz/work/wine-build/wine-master/include/wine
+-I..

@@ -1,0 +1,7 @@
+CompileFlags:
+  Add:
+    - -I/home/sanjxz/work/wine-build/wine-master/include
+    - -I/home/sanjxz/work/wine-build/wine-master
+    - -I/home/sanjxz/work/wine-build/wine-master/dlls/cudart64_12
+    - -D__WINESRC__
+Diagnostics: {UnusedIncludes: None, MissingIncludes: None}

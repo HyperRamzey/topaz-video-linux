@@ -1,0 +1,27 @@
+{
+    "name": "4k",
+    "description": "Daily 3840x2160 tune: 672x576 tiles for Nyx and Nyx High Fidelity (about 30% faster at 4K), everything else on its vendor tile list, which is already 4K-optimal.",
+    "models": {
+        "nxl-1": {
+            "capabilities": [800, 806, 809, 900, 1200],
+            "scales": {"1": {"blocks": [416, 576]}},
+            "baseQueueSize": 12
+        },
+        "nyx-2": {
+            "capabilities": [705, 806, 809, 1200],
+            "scales": {"1": {"blocks": [672, 576]}}
+        },
+        "nyx-3": {
+            "capabilities": [705, 806, 809, 1200],
+            "scales": {"1": {"blocks": [672, 576]}}
+        },
+        "hyp-1": {
+            "capabilities": [705, 806, 809, 1200],
+            "scales": {"1": {"blocks": [288, 288, 480, 384, 672, 576, 1024, 1088]}}
+        },
+        "pnat-1": {
+            "capabilities": [1200, 809, 705, 806],
+            "scales": {"2": {"blocks": [288, 288, 352, 256, 480, 384, 672, 384, 576, 448, 384, 480, 384, 576, 416, 576, 672, 576]}}
+        }
+    }
+}

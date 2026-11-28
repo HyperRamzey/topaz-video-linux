@@ -1,0 +1,60 @@
+diff --git a/dlls/d3d11/device.c b/dlls/d3d11/device.c
+index e15a601..ea91ff3 100644
+--- a/dlls/d3d11/device.c
++++ b/dlls/d3d11/device.c
+@@ -4077,6 +4077,13 @@ static HRESULT STDMETHODCALLTYPE d3d11_device_CreateBuffer(ID3D11Device5 *iface,
+     if (FAILED(hr = d3d_buffer_create(device, desc, data, &object)))
+         return hr;
+ 
++    if (!buffer)
++    {
++        /* A NULL output pointer validates the description only. */
++        ID3D11Buffer_Release(&object->ID3D11Buffer_iface);
++        return S_FALSE;
++    }
++
+     *buffer = &object->ID3D11Buffer_iface;
+ 
+     return S_OK;
+@@ -4094,6 +4101,13 @@ static HRESULT STDMETHODCALLTYPE d3d11_device_CreateTexture1D(ID3D11Device5 *ifa
+     if (FAILED(hr = d3d_texture1d_create(device, desc, data, &object)))
+         return hr;
+ 
++    if (!texture)
++    {
++        /* A NULL output pointer validates the description only. */
++        ID3D11Texture1D_Release(&object->ID3D11Texture1D_iface);
++        return S_FALSE;
++    }
++
+     *texture = &object->ID3D11Texture1D_iface;
+ 
+     return S_OK;
+@@ -4111,6 +4125,13 @@ static HRESULT STDMETHODCALLTYPE d3d11_device_CreateTexture2D(ID3D11Device5 *ifa
+     if (FAILED(hr = d3d_texture2d_create(device, desc, NULL, data, &object)))
+         return hr;
+ 
++    if (!texture)
++    {
++        /* A NULL output pointer validates the description only. */
++        ID3D11Texture2D_Release(&object->ID3D11Texture2D_iface);
++        return S_FALSE;
++    }
++
+     *texture = &object->ID3D11Texture2D_iface;
+ 
+     return S_OK;
+@@ -4128,6 +4149,13 @@ static HRESULT STDMETHODCALLTYPE d3d11_device_CreateTexture3D(ID3D11Device5 *ifa
+     if (FAILED(hr = d3d_texture3d_create(device, desc, data, &object)))
+         return hr;
+ 
++    if (!texture)
++    {
++        /* A NULL output pointer validates the description only. */
++        ID3D11Texture3D_Release(&object->ID3D11Texture3D_iface);
++        return S_FALSE;
++    }
++
+     *texture = &object->ID3D11Texture3D_iface;
+ 
+     return S_OK;

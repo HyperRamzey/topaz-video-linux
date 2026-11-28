@@ -1,0 +1,16 @@
+diff --git a/dlls/winex11.drv/init.c b/dlls/winex11.drv/init.c
+index 6039202..31a74a9 100644
+--- a/dlls/winex11.drv/init.c
++++ b/dlls/winex11.drv/init.c
+@@ -387,6 +387,11 @@ static void X11DRV_client_surface_present( struct client_surface *client, HDC hd
+     HRGN region;
+ 
+     if (!hdc) return;
++    /* Only composite windows that are actually visible.  A child window can keep
++     * rendering (and presenting) while it or one of its ancestors is hidden; that
++     * content must not end up in the toplevel X window, otherwise a closed
++     * embedded window would stay on screen and be unclickable. */
++    if (!NtUserIsWindowVisible( hwnd )) return;
+     window = X11DRV_get_whole_window( toplevel );
+ 
+     /* if window is exclusive fullscreen, ignore the window region clipping rules */

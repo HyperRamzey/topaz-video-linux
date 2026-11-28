@@ -1,0 +1,32 @@
+diff --git a/dlls/msi/registry.c b/dlls/msi/registry.c
+index a16c747..419f0a9 100644
+--- a/dlls/msi/registry.c
++++ b/dlls/msi/registry.c
+@@ -2312,6 +2312,8 @@ UINT WINAPI MsiEnumProductsExW( const WCHAR *product, const WCHAR *usersid, DWOR
+     UINT r;
+     DWORD idx = 0;
+     static DWORD last_index;
++    WCHAR squashed[SQUASHED_GUID_SIZE];
++    const WCHAR *match = NULL;
+ 
+     TRACE( "%s, %s, %#lx, %lu, %p, %p, %p, %p\n", debugstr_w(product), debugstr_w(usersid), ctx, index,
+            installed_product, installed_ctx, sid, sid_len );
+@@ -2322,9 +2324,17 @@ UINT WINAPI MsiEnumProductsExW( const WCHAR *product, const WCHAR *usersid, DWOR
+     if (index && index - last_index != 1)
+         return ERROR_INVALID_PARAMETER;
+ 
++    /* the caller passes an unsquashed product code, while the registry keys and the
++     * fetch_*_product comparisons use the squashed form */
++    if (product)
++    {
++        if (!squash_guid( product, squashed )) return ERROR_INVALID_PARAMETER;
++        match = squashed;
++    }
++
+     if (!index) last_index = 0;
+ 
+-    r = enum_products( product, usersid, ctx, index, &idx, installed_product, installed_ctx,
++    r = enum_products( match, usersid, ctx, index, &idx, installed_product, installed_ctx,
+                        sid, sid_len );
+     if (r == ERROR_SUCCESS)
+         last_index = index;

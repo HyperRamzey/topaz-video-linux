@@ -1,0 +1,5 @@
+-xc
+--target=x86_64-w64-mingw32
+-isystem
+/usr/x86_64-w64-mingw32/include
+-I.

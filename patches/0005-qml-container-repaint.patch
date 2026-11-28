@@ -1,0 +1,156 @@
+diff --git a/startup/MainPage.qml b/startup/MainPage.qml
+index 5cf87dd..5426fe7 100644
+--- a/startup/MainPage.qml
++++ b/startup/MainPage.qml
+@@ -136,10 +136,21 @@ Item {
+     }
+ 
+     WindowContainer {
++        anchors.fill: parent
+         visible: _exportsPage.visible
+         window: ExportsPage {
+             id: _exportsPage
+         }
++        // Under wine the hidden page window leaves its last frame in the
++        // composited toplevel window; force the containing UI window to
++        // render one frame so that area is painted back over.
++        onVisibleChanged: {
++            console.info("[exports] container visible=" + visible + " win=" + (Window.window ? "yes" : "no"))
++            if (!visible && Window.window) {
++                console.info("[exports] page hidden, repainting main window")
++                Window.window.update()
++            }
++        }
+     }
+ 
+     WindowContainer {
+@@ -147,6 +158,15 @@ Item {
+         StandaloneTrimmerPopup{
+             id: _athenaTrimmer
+         }
++        // Same stale-frame issue as the exports page: repaint the main
++        // window when the trimmer popup closes.
++        onVisibleChanged: {
++            console.info("[trimmer] container visible=" + visible + " win=" + (Window.window ? "yes" : "no"))
++            if (!visible && Window.window) {
++                console.info("[trimmer] popup hidden, repainting main window")
++                Window.window.update()
++            }
++        }
+     }
+ 
+     /******************** Main Pane ********************/
+diff --git a/videomanager/ExportsPage.qml b/videomanager/ExportsPage.qml
+index e5b8e9b..e8d7298 100644
+--- a/videomanager/ExportsPage.qml
++++ b/videomanager/ExportsPage.qml
+@@ -119,14 +119,20 @@ Window {
+     }
+ 
+     onSelectedDeviceExportIndexChanged: {
+-        _top.exportViewPane.exportUid = mainManager.outputModel.get(selectedDeviceExportIndex).uid
++        const exp = mainManager.outputModel.get(selectedDeviceExportIndex)
++        console.info("[exports] device index " + selectedDeviceExportIndex + " -> " + (exp ? exp.uid : "undefined"))
++        if (!exp) return
++        _top.exportViewPane.exportUid = exp.uid
+         addInputToExportPlayer()
+         Qt.callLater(forceSideBySideView)
+         _top.videoZoom.setValue(0)
+     }
+ 
+     onSelectedCloudExportIndexChanged: {
+-        _top.exportViewPane.exportUid = mainManager.cloudOutputModel.get(selectedCloudExportIndex).uid
++        const exp = mainManager.cloudOutputModel.get(selectedCloudExportIndex)
++        console.info("[exports] cloud index " + selectedCloudExportIndex + " -> " + (exp ? exp.uid : "undefined"))
++        if (!exp) return
++        _top.exportViewPane.exportUid = exp.uid
+         addInputToExportPlayer()
+         Qt.callLater(forceSideBySideView)
+         _top.videoZoom.setValue(0)
+@@ -139,6 +145,11 @@ Window {
+     }
+ 
+     function updateWindowSize() {
++        console.info("[exports] updateWindowSize outer=" + _top.width + "x" + _top.height
++                     + "@" + _top.x + "," + _top.y
++                     + " item=" + exportViewUIWindowItem.width + "x" + exportViewUIWindowItem.height
++                     + " win=" + exportViewUIWindow.width + "x" + exportViewUIWindow.height
++                     + "@" + exportViewUIWindow.x + "," + exportViewUIWindow.y)
+         if(constants.app.isMac) {
+             exportViewUIWindow.setGeometry(0, 0,
+                                            mainPage.width, mainPage.height)
+@@ -148,10 +159,23 @@ Window {
+             exportViewUIWindow.x += 1
+             exportViewUIWindow.x -= 1
+         }
++        console.info("[exports] after setGeometry win=" + exportViewUIWindow.width + "x" + exportViewUIWindow.height
++                     + "@" + exportViewUIWindow.x + "," + exportViewUIWindow.y)
+     }
+ 
+     function getSourceVideoInfo(){
+-        let srcUid =  _top.isCloudExport ?  mainManager.cloudOutputModel.get(selectedCloudExportIndex).sourceUid : videoManager.get(mainManager.outputModel.get(selectedDeviceExportIndex).uid).source.uid
++        let srcUid
++        if (_top.isCloudExport) {
++            const cloudExp = mainManager.cloudOutputModel.get(selectedCloudExportIndex)
++            if (!cloudExp) return {}
++            srcUid = cloudExp.sourceUid
++        } else {
++            const devExp = mainManager.outputModel.get(selectedDeviceExportIndex)
++            if (!devExp) return {}
++            const devVid = videoManager.get(devExp.uid)
++            if (!devVid) return {}
++            srcUid = devVid.source.uid
++        }
+         const src = videoManager.contains(srcUid) ? videoManager.get(srcUid) : undefined
+         if (!src) {
+             if (!_top.isCloudExport) return {}
+@@ -304,6 +328,8 @@ Window {
+         onHeightChanged: exportViewUIWindow.height = height
+ 
+         WindowContainer {
++            id: _exportViewUIContainer
++            anchors.fill: parent
+             window: Window {
+                 id: exportViewUIWindow
+                 width: exportViewUIWindowItem.width
+@@ -312,6 +338,13 @@ Window {
+                 visible: true
+                 color: "transparent"
+ 
++                Component.onCompleted: console.info("[exports] inner window created")
++                onWidthChanged: console.info("[exports] inner width " + width)
++                onHeightChanged: console.info("[exports] inner height " + height)
++                onXChanged: console.info("[exports] inner x " + x)
++                onYChanged: console.info("[exports] inner y " + y)
++                onVisibleChanged: console.info("[exports] inner visible " + visible)
++
+                 StandaloneTwoButtonsDlg {
+                     id: _exportTwoButtonsDlg
+                     visible: false
+@@ -556,10 +589,15 @@ Window {
+                     shortcutsEnabled: _top.visible
+                     sourceUid:{
+                         if(_top.isCloudExport) {
+-                            const potentialUid = mainManager.cloudOutputModel.get(selectedCloudExportIndex).sourceUid
++                            const cloudExp = mainManager.cloudOutputModel.get(selectedCloudExportIndex)
++                            if (!cloudExp) return -1
++                            const potentialUid = cloudExp.sourceUid
+                             return videoManager.contains(potentialUid) ? potentialUid : -1
+                         }
+-                        return videoManager.get(mainManager.outputModel.get(selectedDeviceExportIndex).uid).source.uid
++                        const devExp = mainManager.outputModel.get(selectedDeviceExportIndex)
++                        if (!devExp) return -1
++                        const devVid = videoManager.get(devExp.uid)
++                        return devVid ? devVid.source.uid : -1
+                     }
+                     player: exportPlayer
+                     viewMode: _top.viewMode
+@@ -680,6 +718,8 @@ Window {
+ 
+         onInputInfoChanged: {
+             if(!liveExportEnabled) return
++            if(!(_top.isCloudExport ? mainManager.cloudOutputModel.get(selectedCloudExportIndex)
++                                    : mainManager.outputModel.get(selectedDeviceExportIndex))) return
+             let exportUID = _top.isCloudExport ?  mainManager.cloudOutputModel.get(selectedCloudExportIndex).uid : mainManager.outputModel.get(selectedDeviceExportIndex).uid
+             let exportPSUID = _top.isCloudExport ? exportUID : videoManager.get(exportUID)?.originalExportUID ?? exportUID
+             let exportVideoInfoList = findAllRelatedExports()

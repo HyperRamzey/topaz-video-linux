@@ -1,0 +1,7 @@
+CompileFlags:
+  Add:
+    - --target=x86_64-w64-windows-gnu
+    - -I/home/sanjxz/work/wine-build/wine-master/include
+    - -I/home/sanjxz/work/wine-build/wine-master/dlls/cudart64_12/pe
+    - -D__WINESRC__
+Diagnostics: {UnusedIncludes: None, MissingIncludes: None}

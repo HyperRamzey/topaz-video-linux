@@ -1,0 +1,74 @@
+002c:trace:seh:libc_addr_cb found signal trampoline in /usr/lib/libc.so.6
+0034:trace:seh:libc_addr_cb found signal trampoline in /usr/lib/libc.so.6
+003c:trace:seh:libc_addr_cb found signal trampoline in /usr/lib/libc.so.6
+0048:trace:seh:libc_addr_cb found signal trampoline in /usr/lib/libc.so.6
+006c:trace:seh:libc_addr_cb found signal trampoline in /usr/lib/libc.so.6
+0074:trace:seh:libc_addr_cb found signal trampoline in /usr/lib/libc.so.6
+008c:trace:seh:libc_addr_cb found signal trampoline in /usr/lib/libc.so.6
+00a4:trace:seh:libc_addr_cb found signal trampoline in /usr/lib/libc.so.6
+MESA-EGL: warning: DRI3 error: Could not get DRI3 device
+MESA-EGL: warning: Ensure your X server supports DRI3 to get accelerated rendering
+pci id for fd 38: 10de:2f04, driver (null)
+pci id for fd 39: 10de:2f04, driver (null)
+MESA-EGL: warning: pci id for fd 37: 10de:2f04, driver (null)
+pci id for fd 38: 10de:2f04, driver (null)
+pci id for fd 39: 10de:2f04, driver (null)
+MESA-EGL: warning: egl: failed to create dri2 screen
+MESA-EGL: warning: pci id for fd 37: 10de:2f04, driver (null)
+pci id for fd 38: 10de:2f04, driver (null)
+pci id for fd 39: 10de:2f04, driver (null)
+MESA-EGL: warning: egl: failed to create dri2 screen
+MESA-EGL: warning: pci id for fd 37: 10de:2f04, driver (null)
+00b4:fixme:wineusb:query_id Unhandled ID query type 0x5.
+0024:trace:seh:libc_addr_cb found signal trampoline in /usr/lib/libc.so.6
+0074:trace:seh:dispatch_exception code=6ba (RPC_S_SERVER_UNAVAILABLE) flags=0 addr=00006FC95DEDEC1C (kernelbase.dll+0004ec1c)
+0074:trace:seh:dispatch_exception rip=00006fc95dedec1c rsp=000000f1425fd6e0 rbp=0000000000000000 eflags=00000202
+0074:trace:seh:dispatch_exception rax=00006fc95dedebd0 rbx=000000f1425fe570 rcx=000000f1425fd700 rdx=0000000000000000
+0074:trace:seh:dispatch_exception rsi=00006fc95cac4496 rdi=00006fc95cac44b4  r8=0000000000000000  r9=0000000000000000
+0074:trace:seh:dispatch_exception r10=0000000000000006 r11=0000000000000007 r12=0000000000000005 r13=000000f1425fd878
+0074:trace:seh:dispatch_exception r14=0000000000000000 r15=000000f1425fd880 mxcsr=00001f80 cs=0033 ss=002b
+0074:trace:seh:call_seh_handlers calling TEB handler 00006FC95D21AA80 (rec=000000F1425FD700 frame=000000F1425FD900 context=000000F1425FD200 dispatch=000000F1425FCAF0) sp=f1425fe280
+0074:trace:seh:call_seh_handlers TEB handler at 00006FC95D21AA80 returned 1
+0074:trace:seh:call_seh_handlers calling TEB handler 00006FC95CAA7AE0 (rec=000000F1425FD700 frame=000000F1425FEDD0 context=000000F1425FD200 dispatch=000000F1425FCAF0) sp=f1425fef20
+0074:trace:seh:RtlUnwindEx code=6ba flags=2 end_frame=000000F1425FEDD0 target_ip=00006FC95CA94E1A
+0074:trace:seh:RtlUnwindEx rip=00006fc95e72bf4d rsp=000000f1425fbe10 rbp=000000f1425fd900 eflags=00000202
+0074:trace:seh:RtlUnwindEx rax=000000f1423ea000 rbx=000000f1425fd700 rcx=000000f1425fc4c0 rdx=00006fc95ca94e1a
+0074:trace:seh:RtlUnwindEx rsi=000000f1425fc4c0 rdi=000000f1425fedd0  r8=000000f1425fd700  r9=00006fc95cab8a70
+0074:trace:seh:RtlUnwindEx r10=00000000800006b8 r11=0000000000000246 r12=000000f1425fbf70 r13=00006fc95e773900
+0074:trace:seh:RtlUnwindEx r14=0000000000000000 r15=000000f1423ea000 mxcsr=00001f80 cs=0033 ss=002b
+0074:trace:seh:RtlUnwindEx calling TEB handler 00006FC95D21AA80 (rec=000000F1425FD700, frame=000000F1425FD900 context=000000F1425FC4C0, dispatch=000000F1425FBE80)
+0074:trace:seh:RtlUnwindEx handler at 00006FC95D21AA80 returned 1
+0074:trace:seh:RtlRestoreContext returning to 00006FC95CA94E1A stack 000000F1425FED90
+00f4:trace:seh:libc_addr_cb found signal trampoline in /usr/lib/libc.so.6
+0024:err:winediag:wined3d_dll_init Using the Vulkan renderer.
+0024:fixme:d3d:adapter_vk_init_driver_info Failed to retrieve GPU description for device "NVIDIA GeForce RTX 5070" 10de:2f04.
+0024:err:d3d:validate_state_table State STATE_RENDER(WINED3D_RS_FOGENABLE) (0x1c) should have a representative.
+0024:err:d3d:validate_state_table State STATE_RENDER(WINED3D_RS_SPECULARENABLE) (0x1d) should have a representative.
+0024:err:d3d:validate_state_table State STATE_RENDER(WINED3D_RS_COLORKEYENABLE) (0x29) should have a representative.
+0024:err:d3d:validate_state_table State STATE_RENDER(WINED3D_RS_RANGEFOGENABLE) (0x30) should have a representative.
+0024:err:d3d:validate_state_table State STATE_RENDER(WINED3D_RS_LIGHTING) (0x89) should have a representative.
+0024:err:d3d:validate_state_table State STATE_RENDER(WINED3D_RS_COLORVERTEX) (0x8d) should have a representative.
+0024:err:d3d:validate_state_table State STATE_RENDER(WINED3D_RS_LOCALVIEWER) (0x8e) should have a representative.
+0024:err:d3d:validate_state_table State STATE_RENDER(WINED3D_RS_NORMALIZENORMALS) (0x8f) should have a representative.
+0024:err:d3d:validate_state_table State STATE_RENDER(WINED3D_RS_DIFFUSEMATERIALSOURCE) (0x91) should have a representative.
+0024:err:d3d:validate_state_table State STATE_RENDER(WINED3D_RS_SPECULARMATERIALSOURCE) (0x92) should have a representative.
+0024:err:d3d:validate_state_table State STATE_RENDER(WINED3D_RS_AMBIENTMATERIALSOURCE) (0x93) should have a representative.
+0024:err:d3d:validate_state_table State STATE_RENDER(WINED3D_RS_EMISSIVEMATERIALSOURCE) (0x94) should have a representative.
+0024:err:d3d:validate_state_table State STATE_RENDER(WINED3D_RS_VERTEXBLEND) (0x97) should have a representative.
+D3D11CreateDevice            hr=0000000000 expected=0000000000 PASS
+0024:trace:seh:dispatch_exception code=c0000005 (EXCEPTION_ACCESS_VIOLATION) flags=0 addr=00006FC959883AC8 (d3d11.dll+00013ac8)
+0024:trace:seh:dispatch_exception  info[0]=0000000000000001
+0024:trace:seh:dispatch_exception  info[1]=0000000000000000
+0024:trace:seh:dispatch_exception rip=00006fc959883ac8 rsp=000000dcfe27fd00 rbp=000000dcfe27fe40 eflags=00010246
+0024:trace:seh:dispatch_exception rax=000000dcfe89c390 rbx=0000000000000000 rcx=00006fc9598a9041 rdx=00000000ffffffff
+0024:trace:seh:dispatch_exception rsi=000000dcfe882c78 rdi=000000000000000c  r8=0000000000000073  r9=0000000000000003
+0024:trace:seh:dispatch_exception r10=00006fc9598a9040 r11=000000dcfe8a0910 r12=000000dcfe2abcd0 r13=0000000000000000
+0024:trace:seh:dispatch_exception r14=0000000000000001 r15=000000dcfe2a0fd0 mxcsr=00001f80 cs=0033 ss=002b
+0024:trace:seh:call_seh_handlers calling handler 00007FF69B742F50 (rec=000000DCFE27FAF0, frame=dcfe27ff50 context=000000DCFE27F600, dispatch=000000DCFE27EF10)
+0024:trace:seh:signal (11, 0000000000000000)
+0024:trace:seh:call_seh_handlers handler at 00007FF69B742F50 returned 1
+0024:trace:seh:call_seh_handlers calling handler 00006FC95E744130 (rec=000000DCFE27FAF0, frame=dcfe27ffb0 context=000000DCFE27F600, dispatch=000000DCFE27EF10)
+0024:trace:seh:signal (11, 0000000000000000)
+wine: Unhandled page fault on write access to 0000000000000000 at address 00006FC959883AC8 (thread 0024), starting debugger...
+0024:trace:seh:start_debugger Starting debugger L"winedbg --auto 32 132"
+WineDbg attached to pid 0020

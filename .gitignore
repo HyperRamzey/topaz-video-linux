@@ -1,0 +1,34 @@
+# Build artefacts and large or machine-specific inputs.
+#
+# payload/ is the extracted installer tree (1.4 GB) - install input, not source.
+payload/
+# vendor binaries extracted from the installer (not ours to redistribute)
+Binary/
+Icon/
+qml-dump/
+msidump/
+pfx-reg-backup/
+evidence/
+*.exe
+*.dll
+*.o
+*.so
+__pycache__/
+*.pyc
+compile_commands.json
+extract.log
+relay.log
+*.log
+/tmp/
+# Local working artefacts and vendor extracts (regenerable).
+.cache/
+work/
+.vkw/
+qml_all/
+qml_extract/
+tools/qtsrc/
+tools/patchdbg/
+tools/patchdbg_modal/
+shots/
+sw_main.png
+sw_queue.png

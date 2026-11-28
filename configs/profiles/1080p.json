@@ -1,0 +1,27 @@
+{
+    "name": "1080p",
+    "description": "Full 1920x1080 tune: vendor tile lists (measured optimal at 1080p) plus the Nyx High Fidelity capability fix. Use this before running the in-app benchmark.",
+    "models": {
+        "nxl-1": {
+            "capabilities": [800, 806, 809, 900, 1200],
+            "scales": {"1": {"blocks": [416, 576]}},
+            "baseQueueSize": 12
+        },
+        "nyx-2": {
+            "capabilities": [705, 806, 809, 1200],
+            "scales": {"1": {"blocks": [288, 288, 480, 384, 672, 576, 1024, 1088]}}
+        },
+        "nyx-3": {
+            "capabilities": [705, 806, 809, 1200],
+            "scales": {"1": {"blocks": [288, 288, 480, 384, 672, 576, 1024, 1088]}}
+        },
+        "hyp-1": {
+            "capabilities": [705, 806, 809, 1200],
+            "scales": {"1": {"blocks": [288, 288, 480, 384, 672, 576, 1024, 1088]}}
+        },
+        "pnat-1": {
+            "capabilities": [1200, 809, 705, 806],
+            "scales": {"2": {"blocks": [288, 288, 352, 256, 480, 384, 672, 384, 576, 448, 384, 480, 384, 576, 416, 576, 672, 576]}}
+        }
+    }
+}

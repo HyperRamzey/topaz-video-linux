@@ -1,0 +1,15 @@
+MODULE    = nvcuda.dll
+UNIXLIB   = nvcuda.so
+IMPORTLIB = nvcuda
+IMPORTS   = advapi32 dxgi dxguid
+UNIX_LIBS = $(DL_LIBS)
+
+# No external include path: pe/nvcuda_cuda_abi.h is generated from cuda.h at
+# bridge-generation time, so the wine module builds without host CUDA headers.
+
+VER_FILEDESCRIPTION_STR = "NVIDIA CUDA driver API bridge"
+
+SOURCES = \
+	pe/nvcuda.c \
+	pe/nvcuda_stubs.c \
+	unix/nvcuda_unix.c

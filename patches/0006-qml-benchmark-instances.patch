@@ -1,0 +1,74 @@
+--- a/workflows/TFFBenchmarkDlg.qml	2026-11-27 07:06:40.391900858 +0300
++++ b/workflows/TFFBenchmarkDlg.qml	2026-11-28 00:09:32.144200857 +0300
+@@ -28,6 +28,7 @@
+     property int _startFrame: 0
+     property int _endFrame: 0
+     property int _state: TBenchmarkDlg.NotStarted
++    property var _attempts: ({})
+ 
+     property bool _starlightminiIncompatible: astraUtils.starlightExecutionMethod === AstraUtils.StarlightExecutionMethod.NotSupported
+ 
+@@ -52,13 +53,18 @@
+ 
+     function _getCommand(uid) {
+         let command = _commands[uid[0]][uid[1]];
+-        console.log(_filter.getDeviceSettings(), JSON.stringify(command))
++        // Under wine the engine's DirectML provider drops the D3D device
++        // (DXGI_ERROR_DEVICE_REMOVED, ffmpeg exit 3) when tvai_up runs with
++        // multiple model instances. Force the single-instance path, the same
++        // way DenoiseFilter/MotionDeblurFilter already do on this build.
++        const deviceSettings = _filter.getDeviceSettings().replace(":instances=1", ":instances=0")
++        console.log(deviceSettings, JSON.stringify(command))
+ 
+         let filterString = ""
+         if(command.type === "Enhancement") {
+-            filterString = `tvai_up=model=${command.model}:scale=${command.scale}${_filter.getDeviceSettings()}`
++            filterString = `tvai_up=model=${command.model}:scale=${command.scale}${deviceSettings}`
+         } else {
+-            filterString = `tvai_fi=model=${command.model}:rdt=-0.001:slowmo=${command.factor}${_filter.getDeviceSettings()}`
++            filterString = `tvai_fi=model=${command.model}:rdt=-0.001:slowmo=${command.factor}${deviceSettings}`
+         }
+ 
+         let ffcommand = ["-nostats", "-hide_banner", "-f", "lavfi", "-i", "color=c=red@0.8:duration=" + (command.frames*0.01) + ":rate=100:size="+ (_inputSize.currentValue),
+@@ -90,6 +96,24 @@
+     function _passProcDone(idx, ffmpegReturnCode, processExitStatus) {
+         const uid = _uids[idx]
+         const commandEntry = _commands[uid[0]][uid[1]]
++
++        // The engine can die with an access violation on some models under
++        // wine (Aion 16X Slowmo in particular).  That is a crash, not a
++        // measurement, so re-run the same entry a couple of times before
++        // reporting ERR.
++        if (ffmpegReturnCode !== 0 && processExitStatus !== 0) {
++            const key = uid[0] + "/" + uid[1]
++            const attempts = _attempts[key] ?? 0
++            if (attempts < 3) {
++                _attempts[key] = attempts + 1
++                console.info("[benchmark] " + key + " crashed (" + ffmpegReturnCode + "), retry " + (attempts + 1))
++                commandEntry.fps = "  ...   "
++                _showOutput()
++                _startProc(idx)
++                return
++            }
++        }
++
+         const currTime = new Date().getTime()
+         const framesProcessed = commandEntry.frames - _startFrame
+         const elapsedMs = currTime - _startTime + 0.001
+@@ -153,6 +177,7 @@
+     }
+ 
+     function _prepCommands() {
++        _attempts = ({})
+         var commands = systemFileManager.readAllBenchmarkCommands()
+         _commands = JSON.parse(commands)
+ 
+@@ -178,7 +203,7 @@
+                 _uids.push([name, tname])
+             }
+         }
+-        let settings = _filter.getDeviceSettings()
++        let settings = _filter.getDeviceSettings().replace(":instances=1", ":instances=0")
+         _settings.text = settings.replace(/:/g, " ").replace(/=/g, ": ").trim()
+     }
+ 

@@ -1,0 +1,14 @@
+diff --git a/configure.ac b/configure.ac
+index afcdd85..58ee79d 100644
+--- a/configure.ac
++++ b/configure.ac
+@@ -2883,6 +2883,9 @@ WINE_CONFIG_MAKEFILE(dlls/mshtml.tlb)
+ WINE_CONFIG_MAKEFILE(dlls/mshtml)
+ WINE_CONFIG_MAKEFILE(dlls/mshtml/tests)
+ WINE_CONFIG_MAKEFILE(dlls/msi)
++WINE_CONFIG_MAKEFILE(dlls/nvcuda)
++WINE_CONFIG_MAKEFILE(dlls/cudart64_12)
++WINE_CONFIG_MAKEFILE(dlls/nvrtc64_130_0)
+ WINE_CONFIG_MAKEFILE(dlls/msi/tests)
+ WINE_CONFIG_MAKEFILE(dlls/msident)
+ WINE_CONFIG_MAKEFILE(dlls/msimg32)
