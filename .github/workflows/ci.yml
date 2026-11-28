@@ -61,7 +61,7 @@ jobs:
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev wayland-protocols \
             libfontconfig1-dev libfreetype-dev libgnutls28-dev libasound2-dev libpulse-dev \
             libcups2-dev libdbus-1-dev libudev-dev libsdl2-dev libvulkan-dev libunwind-dev \
-            ocl-icd-opencl-dev libkrb5-dev libnetapi-dev libosmesa6-dev
+            ocl-icd-opencl-dev libkrb5-dev libosmesa6-dev
 
       - name: wine 11.22
         run: |
