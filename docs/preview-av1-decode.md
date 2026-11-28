@@ -64,6 +64,43 @@ The final deployed set was: `avcodec-61.dll` `32d9a30f…`, `avutil-59.dll` `0f3
 `swresample-5.dll` `ec3ac9d5…`, `libwinpthread-1.dll` `371c710c…`. Rebuilds on another
 toolchain will differ; the point is the decoder set, not the hashes.
 
+## Hardware decode and encode (optional)
+
+The recipe above is software-only and works on any GPU. Adding `--hw` builds the same
+61-series DLL set with NVDEC and NVENC enabled, so the preview player can use the GPU and
+fall back to libdav1d where AV1 hardware decode is missing:
+
+```bash
+./tools/rebuild-preview-dlls.sh --hw --download
+./tools/rebuild-preview-dlls.sh --hw --download --deploy   # install into the prefix
+```
+
+`--hw` pins nv-codec-headers 13.1.15.0 (the winelib `nvencodeapi64` module is compiled
+against the same API 13.1 layout), enables `--enable-ffnvcodec --enable-cuvid --enable-nvdec
+--enable-nvenc`, and defaults to a separate work directory (`work/preview-dlls-hw`) with a
+`.hw-ffmpeg-build` stamp, so a software set is never mistaken for a hardware one.
+
+The PE DLLs alone are not enough: NVDEC and NVENC live in the winelib modules `nvcuvid` and
+`nvencodeapi64` from this repository, which dlopen the host `libnvcuvid.so.1` and
+`libnvidia-encode.so.1`. Build them against the same Wine tree and let `run-topaz.sh` put
+their `out/` directories on `WINEDLLPATH`; the corresponding fake PE placeholders go into
+the prefix's `system32` (`install.sh` installs them, and a stub is what makes Wine resolve
+the builtin module without an explicit override):
+
+```bash
+make -C nvcuvid WINE=... && make -C nvencodeapi64 WINE=...
+```
+
+With that in place the player's hardcoded `hwdec=auto-safe` selects `av1-nvdec-copy`
+(copy-back: Wine has no D3D11/NVDEC interop, so the CPU moves NV12 frames but the decode
+itself runs on the GPU). The export path is unaffected structurally: the vendor 62-series
+`ffmpeg.exe` loads the same two modules for `-hwaccel cuda` and its `*_nvenc` encoders.
+
+Deployed hardware set (different from the software hashes above): `avcodec-61.dll`
+`c0919e02…`, `avutil-59.dll` `0d98015d…`, `avformat-61.dll` `c7e50816…`, `avfilter-10.dll`
+`0c0df2c5…`, `swscale-8.dll` `64f16306…`, `swresample-5.dll` `e70432d1…`; the vendor
+`libwinpthread-1.dll` and `avdevice-61.dll` are unchanged.
+
 ## Verification
 
 * Decoder probe (`avcodec_find_decoder_by_name`) on the deployed `avcodec-61.dll`
@@ -85,6 +122,18 @@ toolchain will differ; the point is the decoder set, not the hashes.
 * Application logs after the fix contain zero occurrences of `Failed to get pixel format`,
   `hardware accelerated AV1` and `Get current frame error` (a regression check; the
   retained logs all postdate the fix).
+* Hardware decode (`work/hw-ffmpeg/NOTES.md`): `av1_cuvid` decoded 58 frames with 0 errors
+  and 48/48 distinct framemd5 hashes; normalised to yuv420p the hashes are identical to
+  libdav1d, so NVDEC is bit-exact. The app's own `mpv.exe`, run headless with the deployed
+  DLLs, logged `Trying hardware decoding via av1-nvdec-copy` and
+  `Using hardware decoding (nvdec-copy)`; `--hwdec=no` produced byte-identical JPEGs.
+* Hardware encode: `h264_nvenc`, `hevc_nvenc` and `av1_nvenc` encoded 15 frames at 640x480
+  and 30 frames at 1920x1080, plus a 1800-frame AV1 run at 447 fps; `nvidia-smi` sampled
+  encoder utilisation at 100%, and every output decodes back without errors. The vendor
+  8.1 `ffmpeg.exe` reproduces both the NVDEC and NVENC paths against the untouched 62-series
+  DLLs. One combined run of the export chain — `-hwaccel cuda -hwaccel_output_format nv12`
+  in, `-c:v av1_nvenc` out — produced 48 AV1 Main frames at 1920x1080 with 0 decode errors
+  and rc 0, both modules loaded in the same process (`work/hw-verify/app-hw-both.log`).
 
 Reproduce the log check after deploying:
 
