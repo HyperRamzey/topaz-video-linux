@@ -252,6 +252,7 @@ check_prereqs() {
 
     [[ -f $REPO/tools/qrc_extract.py ]] || die "missing $REPO/tools/qrc_extract.py"
     [[ -f $REPO/tools/qrc_patch.py ]] || die "missing $REPO/tools/qrc_patch.py"
+    [[ -f $REPO/tools/rcc_scan.py ]] || die "missing $REPO/tools/rcc_scan.py"
     [[ -f $REPO/patches/0005-qml-container-repaint.patch ]] \
         || die "missing patches/0005-qml-container-repaint.patch"
     [[ -f $REPO/patches/0006-qml-benchmark-instances.patch ]] \

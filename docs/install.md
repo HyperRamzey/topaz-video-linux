@@ -112,6 +112,14 @@ With the default prefix and Wine paths, `./run-topaz.sh` alone is enough. Model 
 downloaded by the application on first use (SETUP 5.5); the first launch also accepts the
 usual renderer/scene-graph overrides described in SETUP section 7.
 
+## AV1 preview playback
+
+The preview player bundled by the installer has no software AV1 decoder, so AV1 sources show
+a black viewport and one repeated frame across the scrub strip. `install.sh` does not rebuild
+the player; [`tools/rebuild-preview-dlls.sh`](../tools/rebuild-preview-dlls.sh) builds the six
+61-series FFmpeg DLLs with libdav1d and zlib and deploys them with vendor backups. Details and
+verification are in [`preview-av1-decode.md`](preview-av1-decode.md).
+
 ## Verified behaviour
 
 On the reference machine this script was run against a fresh prefix under `work/` with the

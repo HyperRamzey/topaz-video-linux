@@ -550,9 +550,15 @@ done
 ```
 
 `work/` is gitignored. The extraction prints how many entries matched and how many were
-zlib-compressed. The default RCC section bases in both tools are for Topaz Video 1.7.2; after
-an application upgrade they must be re-located (the `qrc_extract.py` docstring describes the
-root-node pattern to scan for).
+zlib-compressed. Both tools locate the three RCC arrays automatically: `tools/rcc_scan.py`
+scans the executable for the `qRegisterResourceData` call sites, validates each candidate
+against the resource tree and name hashes, and scores them by the known QML anchors
+(`/startup/MainPage.qml`, `/videomanager/`, `/workflows/`); the chosen bases and score
+breakdown are printed to stderr. On Topaz Video 1.7.2 this selects tree=18683968
+(0x11d1840), names=18666096 (0x11cd270), data=956368 (0xe97d0), version 3.
+`--tree/--names/--data` remain available as an explicit fallback. A future build with
+different codegen or anchors fails with a clear "could not locate the RCC arrays" error;
+`tools/rcc_scan.py <exe> --all` diagnoses the candidates.
 
 ### 6.3 Apply the QML patches
 
@@ -873,6 +879,7 @@ in `NOTES.md`.
 | `cudaGetDeviceProperties` returns garbage | cudart bridge generated from CUDA 13 headers | Regenerate with `cudart/sdk12` and `fetch_sdk12.sh` (4.2). |
 | Leftover black windows or two UIs | Dead-client windows and per-prefix services from a killed app | `run-topaz.sh --stop`; list window ids with `xdotool search --name 'Topaz Video'`, then query each with `xdotool getwindowpid <id>`. |
 | Window appears but no AI processing happens | Models not downloaded, or the engine failed to pick a provider | Check the log for the model download and `tvai_up` command; run the benchmark first. |
+| Preview viewport stays black and every scrub-strip thumbnail is the same frame, AV1 sources only | Vendor `avcodec-61.dll` has no software AV1 decoder; the preview player is opened with `hwdec=auto-safe`, and FFmpeg 7.1's native AV1 decoder is hardware-only, which fails under Wine | Rebuild and deploy the 61-series player DLLs with `tools/rebuild-preview-dlls.sh --download --deploy`; details in `docs/preview-av1-decode.md`. |
 
 ### 9.1 MSI rollback at CachePackage
 
@@ -984,7 +991,8 @@ server first; do not stack instances.
 * Benchmark completion and export success were verified before this documentation pass; the
   commands and expected values above come from `NOTES.md` and `RE-NOTES.md`, not from a fresh
   run performed here.
-* Re-locating the RCC section bases after a Topaz Video upgrade is described in the
-  `qrc_extract.py` docstring but is not scripted.
+* RCC array location is automated (`tools/rcc_scan.py`, used by both repack tools) and was
+  verified against Topaz Video 1.7.2; the explicit fallback and the failure mode on a future
+  build are described in section 6.2.
 * The exact minimum package set for a Wine build was not determined; section 1 lists the
   packages used on the reference machine.

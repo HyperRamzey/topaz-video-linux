@@ -320,6 +320,13 @@ is described in [`docs/SETUP.md`](docs/SETUP.md) section 8.
   runs); patch 0006 retries an entry three times before reporting ERR.
 * Startup occasionally dies after ~4 s with `double free or corruption (!prev)` during the
   model-download check; relaunching works and no data is lost.
+* AV1 sources showed a black preview viewport and the same frame in every scrub-strip
+  thumbnail: the vendor `avcodec-61.dll` has no software AV1 decoder, FFmpeg 7.1's native
+  one is hardware-only, and `hwdec=auto-safe` cannot fall back under Wine.
+  [`tools/rebuild-preview-dlls.sh`](tools/rebuild-preview-dlls.sh) rebuilds the 61-series
+  player DLLs with libdav1d and zlib; see
+  [`docs/preview-av1-decode.md`](docs/preview-av1-decode.md). Export (62-series DLLs) is
+  unaffected.
 * H.264/HEVC export goes through NVENC only when the vendored `nvencodeapi64` module is
   present: the bundled ffmpeg loads a separate `nvEncodeAPI64.dll`, which `nvcuda` does not
   provide. `make -C nvencodeapi64 WINE=...` builds it, and the prebuilt packages ship it.
@@ -346,6 +353,8 @@ benchmark ERR, stale QML cache, shifted clicks) is a table in
   tuning methodology and the 1080p/4K profile results.
 * [`docs/wine-d3d11-null-output-crash.md`](docs/wine-d3d11-null-output-crash.md) — upstream
   Wine bug report for patch 0003, with reproducer and observed outputs.
+* [`docs/preview-av1-decode.md`](docs/preview-av1-decode.md) — why AV1 previews showed a
+  single repeated frame, the libdav1d FFmpeg DLL rebuild and its verification.
 
 ## Redistribution note
 

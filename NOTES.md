@@ -596,3 +596,10 @@ Operational note: xdotool key injection into the virtual session triggers KDE's 
 Control" portal dialog once ("xdotool is asking to control input devices"); ticking "Always
 allow apps claiming to be xdotool" makes subsequent runs silent, including
 `xdotool key --repeat N`.
+
+## AV1 preview decode fixed (2026-11-28)
+
+Root cause: `TUtils` opens libmpv with `hwdec=auto-safe`, the vendor `avcodec-61.dll` has no
+libdav1d, and FFmpeg 7.1's native AV1 decoder is hardware-only, which fails under Wine. Fixed
+by rebuilding the six 61-series DLLs with libdav1d + zlib (`tools/rebuild-preview-dlls.sh`);
+the export path keeps the 62-series set. Details in `docs/preview-av1-decode.md`.

@@ -955,6 +955,8 @@ from `Topaz Video.exe`), and the exact section bases come from the binary's own 
 `qRegisterResourceData(version, tree, names, data)` is called once per blob with those addresses in
 `rdx`, `r8`, `r9` (found through the Qt6Core import; the argument order is `r8`=names, `r9`=data,
 `rdx`=tree - verified by reading a names section that starts with `00 07 03 80 48 90 "mainapp"`).
+The scan is now automated: `tools/rcc_scan.py` finds these call sites, validates the tree and
+scores candidates by QML anchors, and both repack tools use it by default.
 
 `TMainApp.qml` shows why windows stay hidden, and it exists in two copies (`qrc:/TMainApp.qml` - the
 one the engine loads, warned about as `qrc:/TMainApp.qml:762` - and the `mainapp/` module copy):
