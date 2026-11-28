@@ -173,6 +173,11 @@ rm -f "$C/caff147790fb2e19a7d81b06c4c2b620f040e76d.qmlc" \
 `TOPAZ_WINE=... TOPAZ_PREFIX=... ./run-topaz.sh` instead of editing the script. `TOPAZ_WINE`
 accepts either a build tree or an installed tree such as `/opt/wine-topaz`.
 
+Steps 5–7 are automated by [`install.sh`](install.sh): it creates or updates the prefix,
+installs `vcrun2022`, runs the MSI, repacks the QML and clears the stale caches, skipping
+every phase that is already done. It needs the `payload/` directory from step 2; run
+`./install.sh --dry-run` first. Details in [`docs/install.md`](docs/install.md).
+
 ## Launch environment
 
 `run-topaz.sh` sets the configuration that the app needs on a live KDE/XWayland session:
