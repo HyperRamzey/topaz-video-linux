@@ -101,7 +101,8 @@ jobs:
         run: |
           set -e
           make -C wine install DESTDIR="$PWD/stage"
-          find stage -type f -name '*.so*' -exec strip --strip-unneeded {} +
+          find stage -type f -name '*.so' -exec sh -c \
+            'file -b "$1" | grep -q ELF && strip --strip-unneeded "$1"' _ {} \;
           find stage/opt/wine-topaz/bin -type f -exec sh -c \
             'file -b "$1" | grep -q ELF && strip --strip-unneeded "$1"' _ {} \; || true
           du -sh stage
