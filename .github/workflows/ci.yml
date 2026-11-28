@@ -1,0 +1,142 @@
+name: ci
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: shell syntax
+        run: |
+          set -e
+          for f in run-topaz.sh lint.sh cudart/fetch_sdk12.sh; do
+            bash -n "$f"
+            echo "ok $f"
+          done
+
+      - name: python syntax
+        run: python3 -m compileall -q tools nvcuda cudart nvrtc
+
+      - name: patch sanity
+        run: |
+          set -e
+          for p in patches/*.patch; do
+            git apply --stat "$p" > /dev/null
+            echo "ok $p"
+          done
+
+      - name: shellcheck
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck
+          shellcheck -S warning run-topaz.sh lint.sh cudart/fetch_sdk12.sh || true
+
+  bridges:
+    runs-on: ubuntu-24.04
+    needs: lint
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            build-essential autoconf bison flex mingw-w64 pkg-config python3 git \
+            libx11-dev libxext-dev libxrender-dev libxfixes-dev libxrandr-dev libxi-dev \
+            libxcursor-dev libxinerama-dev libxcomposite-dev libxdamage-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev wayland-protocols \
+            libfontconfig1-dev libfreetype-dev libgnutls28-dev libasound2-dev libpulse-dev \
+            libcups2-dev libdbus-1-dev libudev-dev libsdl2-dev libvulkan-dev libunwind-dev \
+            ocl-icd-opencl-dev libkrb5-dev libnetapi-dev libosmesa6-dev
+
+      - name: wine 11.22
+        run: |
+          set -e
+          git clone --depth 1 --branch wine-11.22 https://gitlab.winehq.org/wine/wine.git wine
+          head=$(git -C wine rev-parse HEAD)
+          echo "wine head: $head"
+          test "$head" = "c9afae1540f7a0a59600862bacc76e1825455391"
+
+      - name: apply patches and modules
+        run: |
+          set -e
+          cd wine
+          for p in 0001 0002 0003 0004; do git apply ../patches/${p}-*.patch; done
+          cp -r ../nvcuda dlls/nvcuda
+          cp -r ../nvrtc dlls/nvrtc64_130_0
+          cp -r ../cudart dlls/cudart64_12
+          rm -rf dlls/nvcuda/__pycache__ dlls/nvrtc64_130_0/__pycache__ dlls/cudart64_12/__pycache__
+
+      - name: configure
+        run: |
+          set -e
+          cd wine
+          autoconf -f
+          ./configure --disable-tests --enable-archs=x86_64
+
+      - name: build bridge modules
+        run: |
+          set -e
+          cd wine
+          for m in nvcuda nvrtc64_130_0 cudart64_12; do
+            make -C dlls/$m -j"$(nproc)" x86_64-windows/$m.dll $m.so
+          done
+
+      - name: package
+        run: |
+          set -e
+          mkdir -p out/bridges
+          for m in nvcuda nvrtc64_130_0 cudart64_12; do
+            cp wine/dlls/$m/x86_64-windows/$m.dll wine/dlls/$m/$m.so out/bridges/
+          done
+          cat > out/bridges/README.txt <<'EOF'
+          topaz-bridges — prebuilt Wine builtin modules for Topaz Video 1.7.2 on Linux
+          Target: wine-11.22, commit c9afae1, x86_64 only.
+          Built from https://github.com/HyperRamzey/topaz-video-linux with the
+          repository's patches 0001-0004 applied.
+          Install into a wine build tree: dll/*.dll -> dlls/<module>/x86_64-windows/,
+          *.so -> dlls/<module>/. See the repository README for the full build.
+          EOF
+          ( cd out/bridges && sha256sum *.dll *.so > SHA256SUMS )
+          printf 'repo commit: %s\nwine commit: %s\ntarget: x86_64\n' \
+            "$GITHUB_SHA" "c9afae1540f7a0a59600862bacc76e1825455391" > out/bridges/MANIFEST.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bridges
+          path: out/bridges
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: bridges
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: bridges
+          path: bridges
+
+      - name: tarball
+        run: tar -czf "topaz-bridges-${GITHUB_REF_NAME}-wine-11.22-x86_64.tar.gz" bridges
+
+      - name: publish
+        uses: softprops/action-gh-release@v2
+        with:
+          files: topaz-bridges-*.tar.gz
+          generate_release_notes: false
