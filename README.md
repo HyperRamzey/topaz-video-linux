@@ -21,14 +21,16 @@ Wine 11.22 (commit `c9afae1`), prefix `~/Faugus/default`.
 | Launch and UI | Works. The OpenGL RHI repaints correctly; the Vulkan wined3d renderer reports the real GPU. |
 | Export | Verified end-to-end: a 2 s FFV1 1920x1080 yuv444p12le export produced 48 frames and decoded cleanly. |
 | Benchmark | The full model list runs (Process -> Benchmark, or Ctrl+B) and every row gets a result. Aion 16X Slowmo can report ERR after retries. |
-| GPU identity | `NVIDIA GeForce RTX 5070` with the correct LUID/serial. `computeLevel:0` and `cudaId:-1` remain in the app's GPU log line. |
+| GPU identity | `NVIDIA GeForce RTX 5070` with the correct LUID/serial. `computeLevel:0` and `cudaId:-1` remain in the app's GPU log line; inference no longer depends on that list. |
+| GPU inference | TensorRT fp16/fp32 through the `nvcuda` bridge for every model that ships a TRT net: `nxl-1`, `nyx-2`, `hyp-1`, `pnat-1`, and `nyx-3` once its manifest advertises sm_120 (`1200`). `aion-1` has no TRT net and runs on onnx16. Throughput in `docs/PERFORMANCE.md` §10. |
 | CUDA driver bridge | 602 exports; device enumeration and a real kernel run (`RESULT: PASS`). |
 | CUDA runtime bridge | 288 exports, generated against CUDA 12.8; `cudaRuntimeGetVersion -> 12080`, device name correct. |
 | NVRTC bridge | 27 exports; compiles PTX under Wine. |
 
-Model inference under Wine runs through the engine's DirectML provider; the CUDA bridges make
-the driver/runtime/JIT APIs real and let TensorRT-RTX load, but the app's device list is built
-from its D3D12/DirectML enumeration, which is why `cudaId` still reads `-1`.
+Model inference runs on TensorRT. The engine selects a TRT backend from each model manifest's
+capability list, not from the D3D12/DirectML device list; `cuGetExportTable` forwarding in the
+`nvcuda` bridge is what lets TensorRT deserialize engines and reach the GPU. The DirectML
+figures in `docs/PERFORMANCE.md` §1-9 are the pre-bridge baseline that §10 supersedes.
 
 ## What the pieces do
 
@@ -58,6 +60,35 @@ from its D3D12/DirectML enumeration, which is why `cudaId` still reads `-1`.
 `payload/`, `qml_all/`, `qml-dump/`, `work/`, `Binary/`, `Icon/`, `shots/`, logs and
 `compile_commands.json` are local build/install artefacts and are gitignored on purpose.
 
+## Prebuilt wine packages
+
+Tagged releases ship the patched wine built by CI from the pinned commit `c9afae1`, with
+patches 0001-0004 applied and the `nvcuda`, `nvrtc64_130_0` and `cudart64_12` bridges compiled
+in as builtin modules. Using one replaces Quick start step 3.
+
+| asset | contents |
+|---|---|
+| `wine-topaz_<ver>_amd64.deb` | Debian/Ubuntu package; installs under `/opt/wine-topaz` and adds `/usr/bin/wine-topaz`. |
+| `wine-topaz-<ver>-x86_64.tar.zst` | the same `/opt/wine-topaz` tree, for any x86_64 distribution. |
+| `PKGBUILD` | Arch package that installs that tarball (`makepkg -si`); the source URL and checksum are filled in. |
+| `topaz-bridges-<tag>-wine-11.22-x86_64.tar.gz` | only the three bridge modules, for a wine source tree you built yourself. |
+
+```bash
+# Debian/Ubuntu
+sudo apt install ./wine-topaz_*.deb
+# Arch/CachyOS (download PKGBUILD and the tarball into one directory first)
+makepkg -si
+```
+
+The installed wine lives at `/opt/wine-topaz`. Point `run-topaz.sh` at it, or launch directly:
+
+```bash
+TOPAZ_WINE=/opt/wine-topaz /path/to/topaz-linux/run-topaz.sh
+# equivalent manual launch
+WINEPREFIX=$HOME/Faugus/default WINE_D3D_CONFIG=renderer=vulkan QSG_RHI_BACKEND=opengl \
+    /opt/wine-topaz/bin/wine 'C:\Program Files\Topaz Labs LLC\Topaz Video\Topaz Video.exe'
+```
+
 ## Quick start
 
 The full sequence, with explanations and failure handling, is in [`docs/SETUP.md`](docs/SETUP.md).
@@ -70,17 +101,22 @@ export WINEPREFIX=$HOME/Faugus/default
 
 # 1. Arch packages (see SETUP section 1 for the notes on each group)
 sudo pacman -S --needed base-devel ccache python clang lld mingw-w64 autoconf \
-    msitools p7zip proxychains-ng winetricks tesseract tesseract-data-eng \
-    xorg-xwininfo xdotool imagemagick cuda
+    msitools p7zip winetricks cuda
+# Investigation-only, not needed to build or run: proxychains-ng tesseract
+# tesseract-data-eng xorg-xwininfo xdotool imagemagick
 
 # 2. Extract the installer you obtained into payload/ (see SETUP section 2)
 mkdir -p "$REPO/payload"
 7z x -o"$REPO/payload" ~/Downloads/Topaz.Video.v1.7.2/Topaz.Video.v1.7.2.exe
 
 # 3. Build Wine 11.22 with patches 0001-0004 and the bridge modules
-# tested revision: wine-11.22, commit c9afae1; see docs/SETUP.md section 3.1
-mkdir -p "$(dirname "$WINE")"
-git clone --depth 1 https://gitlab.winehq.org/wine/wine.git "$WINE"
+# Pinned revision: commit c9afae1 (the wine-11.22 tag has moved since; CI builds
+# exactly this revision). See docs/SETUP.md section 3.1.
+mkdir -p "$WINE"
+git init "$WINE"
+git -C "$WINE" remote add origin https://gitlab.winehq.org/wine/wine.git
+git -C "$WINE" fetch --depth 1 origin c9afae1540f7a0a59600862bacc76e1825455391
+git -C "$WINE" checkout -q FETCH_HEAD
 cd "$WINE"
 git apply "$REPO/patches/0001-msi-squash-product-code.patch"
 git apply "$REPO/patches/0002-register-bridge-modules.patch"
@@ -132,8 +168,9 @@ rm -f "$C/caff147790fb2e19a7d81b06c4c2b620f040e76d.qmlc" \
 "$REPO/run-topaz.sh"
 ```
 
-`run-topaz.sh` hardcodes `$WINE` and `$WINEPREFIX` above; edit those two variables if your
-paths differ.
+`run-topaz.sh` defaults to the paths above; override them with
+`TOPAZ_WINE=... TOPAZ_PREFIX=... ./run-topaz.sh` instead of editing the script. `TOPAZ_WINE`
+accepts either a build tree or an installed tree such as `/opt/wine-topaz`.
 
 ## Launch environment
 
@@ -264,8 +301,8 @@ is described in [`docs/SETUP.md`](docs/SETUP.md) section 8.
 ## Known issues
 
 * `computeLevel:0` / `cudaId:-1` in the app's GPU line: the list comes from `aiengine`'s
-  D3D12/DirectML enumeration, not from the working CUDA bridge. GPU inference still runs
-  through DirectML.
+  D3D12/DirectML enumeration, not from the CUDA bridge. Inference is unaffected: the TRT
+  backend is chosen from each model manifest and runs through the `nvcuda` bridge.
 * The engine's DirectML provider drops the D3D device when `tvai_up` uses more than one model
   instance; patch 0006 forces `instances=0`, which is what makes the benchmark complete.
 * Aion 16X Slowmo can still crash intermittently (observed exit codes 0, 5, 0 across three

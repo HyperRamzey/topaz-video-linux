@@ -849,7 +849,9 @@ The generator also only matched functions returning `cudaError_t`, which silentl
 pointer-returning entry point - including `cudaGetErrorString`/`cudaGetErrorName`, whose absence
 wine reported as `Call ... to unimplemented function cudart64_12.dll.cudaGetErrorString`. It now
 matches `extern ... CUDARTAPI name(...)` for any return type, classifies pointer results
-(9 of them) and emits them as pointer-sized. Coverage went 288 -> 291 bridged of 338 parsed.
+(9 of them) and emits them as pointer-sized. Coverage of the parsed prototypes went 288 -> 291
+of 338; the shipped `cudart64_12.spec` exports 288 unique names, and the DLL's export table
+matches the spec.
 
 Verified through wine in a minimal process (`probe/cudartprobe.exe`):
 
@@ -1011,6 +1013,11 @@ The line numbers match, so the resource really is the source of that file - but 
 effect, which means `Topaz Video.exe` executes qmlcachegen **bytecode**, with the source kept for
 tooling and diagnostics. Any attempt to change window behaviour has to patch the compiled unit or the
 QPA show path, not the QML text.
+
+Scope: this applies to `/mainapp/TMainApp.qml`, which is AOT-compiled. The units repacked by
+patches 0005/0006 (`/startup/MainPage.qml`, the videomanager pages and
+`/workflows/TFFBenchmarkDlg.qml`) are compiled from registered source on first run, so their edited
+text does take effect once the stale `.qmlc` cache entries are removed (SETUP 6.3).
 
 Retraction: the claim that `Component.onCompleted` aborts before the show call was based on the
 absence of `console.info("TVAI_MODEL_DIR, veaiDataFolder")` from the log. The app's log captures no

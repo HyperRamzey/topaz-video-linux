@@ -776,8 +776,8 @@ Serial 00000000000003f5 ComputeLevel: 0 CUDA ID: -1 Visible: 1 Legacy: 0
 GPU Stuff: ... {"computeLevel":0,"cudaId":-1,"gpuName":"NVIDIA GeForce RTX 5070",...}
 ```
 
-The name and serial are correct; `computeLevel:0` and `cudaId:-1` are the remaining
-DirectML-list artefacts described in section 10.
+The name and serial are correct; `computeLevel:0` and `cudaId:-1` are cosmetic artefacts of the
+D3D12/DirectML device list. Section 10 explains why inference is unaffected.
 
 ### 8.3 Benchmark
 
@@ -928,11 +928,11 @@ server first; do not stack instances.
 
 ## 10. Known limitations
 
-* **CUDA/TensorRT selection.** The app builds its GPU list from `aiengine`'s D3D12/DirectML
-  enumeration and logs `computeLevel:0`, `cudaId:-1`. The CUDA driver, runtime and NVRTC
-  bridges work and `cuDeviceGetLuid` now matches the DXGI adapter, but the application still
-  chooses the DirectML provider for model runs. Selecting a CUDA/TensorRT backend from the UI
-  is not demonstrated.
+* **GPU identity vs backend.** The app still builds its GPU list from `aiengine`'s
+  D3D12/DirectML enumeration and logs `computeLevel:0`, `cudaId:-1`. That does not gate
+  inference: the engine picks a TensorRT backend from each model manifest's capability list,
+  and `cuGetExportTable` forwarding in the `nvcuda` bridge lets TensorRT build and load engines
+  on sm_120. Measured results are in `docs/PERFORMANCE.md` §10.
 * **torch/neuroserver GPU.** `neuroserver` loads its own statically linked CUDA runtime from
   an absolute path and reaches the driver through `cuGetExportTable`; a DLL override cannot
   redirect it, so its torch path reports no GPU. The `nvcuda` bridge does not change that.
@@ -961,9 +961,12 @@ server first; do not stack instances.
 
 * There is no automated install or repack script. The MSI, QML repack and cache cleanup are
   manual commands in sections 5 and 6.
-* The exact Wine revision pin is documented (`c9afae1`), but the tested build tree also
-  carries unrelated local modifications (`ntdll`, `win32u`) that are not in `patches/`.
-  A clean build uses only 0001-0004.
+* The Wine revision is pinned to `c9afae1`, fetched by SHA because the `wine-11.22` tag has
+  moved. CI builds a clean tree from that commit plus `patches/0001-0004` and the three module
+  directories, and packages it. The author's working tree additionally carries two opt-in
+  debug hooks - `WINEPRELOAD_DLL` (`ntdll/loader.c`, `ntdll/signal_x86_64.c`) and
+  `WINEFORCEVISIBLE` (`win32u/window.c`) - which are inert unless their environment variables
+  are set and are not part of release builds.
 * The `winetricks` command in section 5.2 is adapted from `NOTES.md` to the in-tree Wine; it
   was not re-run during this documentation pass.
 * The `reg add` geometry reset in section 5.6 is derived from the reset recorded in

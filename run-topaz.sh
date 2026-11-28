@@ -26,21 +26,36 @@
 # the name the app then logs. The Vulkan backend uses the real
 # VkPhysicalDeviceProperties.deviceID, so DXGI reports 10de:2f04 and the app
 # matches the adapter to the CUDA device instead of giving up (cudaId -1).
+#
+# Both paths are overridable: TOPAZ_PREFIX for the wine prefix, TOPAZ_WINE for the
+# wine tree. TOPAZ_WINE may be a build tree (tools/wine/wine + server/wineserver)
+# or an installed tree (bin/wine + bin/wineserver, e.g. /opt/wine-topaz from the
+# release packages).
 set -u
-PREFIX=/home/sanjxz/Faugus/default
-WINE=/home/sanjxz/work/wine-build/wine-master
+PREFIX=${TOPAZ_PREFIX:-/home/sanjxz/Faugus/default}
+WINE=${TOPAZ_WINE:-/home/sanjxz/work/wine-build/wine-master}
 APP='C:\Program Files\Topaz Labs LLC\Topaz Video\Topaz Video.exe'
+
+if [ -x "$WINE/tools/wine/wine" ]; then
+    WINE_BIN=$WINE/wine
+    WINESERVER_BIN=$WINE/server/wineserver
+elif [ -x "$WINE/bin/wine" ]; then
+    WINE_BIN=$WINE/bin/wine
+    WINESERVER_BIN=$WINE/bin/wineserver
+else
+    echo "no wine found under $WINE (expected tools/wine/wine or bin/wine)" >&2
+    exit 1
+fi
 
 stop_all() {
     pkill -f 'Topaz Vid[eo].exe' 2>/dev/null
     sleep 2
     pkill -f 'crashpad_handle[r]' 2>/dev/null
-    WINEPREFIX="$PREFIX" timeout 30 "$WINE/server/wineserver" -k 2>/dev/null
+    WINEPREFIX="$PREFIX" timeout 30 "$WINESERVER_BIN" -k 2>/dev/null
     sleep 2
 }
 
 if [ "${1:-}" = "--stop" ]; then stop_all; echo "stopped"; exit 0; fi
-[ -x "$WINE/tools/wine/wine" ] || { echo "patched wine build missing at $WINE" >&2; exit 1; }
 [ -f "$PREFIX/drive_c/Program Files/Topaz Labs LLC/Topaz Video/Topaz Video.exe" ] || {
     echo "Topaz Video is not installed in $PREFIX" >&2; exit 1; }
 
@@ -61,4 +76,4 @@ fi
 # The KDE session exports QT_QPA_PLATFORM=wayland;xcb for Linux Qt apps; a
 # Windows Qt has only the qwindows plugin and must not see that plugin list.
 unset QT_QPA_PLATFORM
-exec env "${env_args[@]}" ./wine "$APP" "$@"
+exec env "${env_args[@]}" "$WINE_BIN" "$APP" "$@"
