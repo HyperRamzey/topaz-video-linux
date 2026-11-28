@@ -63,13 +63,14 @@ jobs:
             libcups2-dev libdbus-1-dev libudev-dev libsdl2-dev libvulkan-dev libunwind-dev \
             ocl-icd-opencl-dev libkrb5-dev libosmesa6-dev
 
-      - name: wine 11.22
+      - name: wine at build commit
         run: |
           set -e
-          git clone --depth 1 --branch wine-11.22 https://gitlab.winehq.org/wine/wine.git wine
-          head=$(git -C wine rev-parse HEAD)
-          echo "wine head: $head"
-          test "$head" = "c9afae1540f7a0a59600862bacc76e1825455391"
+          git init -q wine
+          git -C wine remote add origin https://gitlab.winehq.org/wine/wine.git
+          git -C wine fetch --depth 1 origin c9afae1540f7a0a59600862bacc76e1825455391
+          git -C wine checkout -q FETCH_HEAD
+          echo "wine head: $(git -C wine rev-parse HEAD)"
 
       - name: apply patches and modules
         run: |
