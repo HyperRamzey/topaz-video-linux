@@ -14,6 +14,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  WINE_COMMIT: c9afae1540f7a0a59600862bacc76e1825455391
+  WINE_PREFIX: /opt/wine-topaz
+
 jobs:
   lint:
     runs-on: ubuntu-24.04
@@ -45,7 +49,7 @@ jobs:
           sudo apt-get install -y -qq shellcheck
           shellcheck -S warning run-topaz.sh lint.sh cudart/fetch_sdk12.sh || true
 
-  bridges:
+  wine:
     runs-on: ubuntu-24.04
     needs: lint
     steps:
@@ -56,6 +60,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
             build-essential autoconf bison flex mingw-w64 pkg-config python3 git \
+            zstd dpkg-dev file \
             libx11-dev libxext-dev libxrender-dev libxfixes-dev libxrandr-dev libxi-dev \
             libxcursor-dev libxinerama-dev libxcomposite-dev libxdamage-dev \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev wayland-protocols \
@@ -68,9 +73,9 @@ jobs:
           set -e
           git init -q wine
           git -C wine remote add origin https://gitlab.winehq.org/wine/wine.git
-          git -C wine fetch --depth 1 origin c9afae1540f7a0a59600862bacc76e1825455391
+          git -C wine fetch --depth 1 origin "$WINE_COMMIT"
           git -C wine checkout -q FETCH_HEAD
-          echo "wine head: $(git -C wine rev-parse HEAD)"
+          test "$(git -C wine rev-parse HEAD)" = "$WINE_COMMIT"
 
       - name: apply patches and modules
         run: |
@@ -87,17 +92,21 @@ jobs:
           set -e
           cd wine
           autoconf -f
-          ./configure --disable-tests --enable-archs=x86_64
+          ./configure --prefix="$WINE_PREFIX" --disable-tests --enable-archs=x86_64
 
-      - name: build bridge modules
+      - name: build
+        run: make -C wine -j"$(nproc)"
+
+      - name: stage install
         run: |
           set -e
-          cd wine
-          for m in nvcuda nvrtc64_130_0 cudart64_12; do
-            make -C dlls/$m -j"$(nproc)" x86_64-windows/$m.dll $m.so
-          done
+          make -C wine install DESTDIR="$PWD/stage"
+          find stage -type f -name '*.so*' -exec strip --strip-unneeded {} +
+          find stage/opt/wine-topaz/bin -type f -exec sh -c \
+            'file -b "$1" | grep -q ELF && strip --strip-unneeded "$1"' _ {} \; || true
+          du -sh stage
 
-      - name: package
+      - name: package bridges
         run: |
           set -e
           mkdir -p out/bridges
@@ -114,16 +123,82 @@ jobs:
           EOF
           ( cd out/bridges && sha256sum *.dll *.so > SHA256SUMS )
           printf 'repo commit: %s\nwine commit: %s\ntarget: x86_64\n' \
-            "$GITHUB_SHA" "c9afae1540f7a0a59600862bacc76e1825455391" > out/bridges/MANIFEST.txt
+            "$GITHUB_SHA" "$WINE_COMMIT" > out/bridges/MANIFEST.txt
 
       - uses: actions/upload-artifact@v4
         with:
           name: bridges
           path: out/bridges
 
+      - name: package wine
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -e
+          wver=$(sed -n 's/^Wine version //p' wine/VERSION)
+          [ -n "$wver" ] || { echo "cannot read wine version"; exit 1; }
+          ver="$wver.$(printf %s "$WINE_COMMIT" | cut -c1-7)"
+          echo "packaging wine-topaz $ver"
+
+          mkdir -p out/wine
+          tar -I 'zstd -19 -T0' -cf "out/wine/wine-topaz-${ver}-x86_64.tar.zst" -C stage opt
+
+          mkdir -p out/wine/deb/DEBIAN out/wine/deb/usr/bin
+          cp -al stage/opt out/wine/deb/opt
+          ln -s /opt/wine-topaz/bin/wine out/wine/deb/usr/bin/wine-topaz
+          cat > out/wine/deb/DEBIAN/control <<EOF
+          Package: wine-topaz
+          Version: ${ver}-1
+          Architecture: amd64
+          Maintainer: topaz-linux contributors <noreply@github.com>
+          Section: otherosfs
+          Priority: optional
+          Depends: libc6 (>= 2.35), libx11-6, libxext6, libxrender1, libxfixes3, libxrandr2, libxi6, libxcursor1, libxinerama1, libxcomposite1, libxdamage1, libxkbcommon0, libxkbcommon-x11-0, libfontconfig1, libfreetype6, libgnutls30, libpulse0, libdbus-1-3, libudev1, libvulkan1, libwayland-client0, libwayland-cursor0, libunwind8, libkrb5-3, ocl-icd-libopencl1, libasound2t64 | libasound2, libcups2t64 | libcups2
+          Recommends: libsdl2-2.0-0t64 | libsdl2-2.0-0, libosmesa6t64 | libosmesa6
+          Description: Wine 11.22 with Topaz Video patches and CUDA bridge modules
+           Prebuilt x86_64 Wine from wine commit ${WINE_COMMIT}, with the
+           winex11, d3d11 and module-registration patches applied and the
+           nvcuda, nvrtc and cudart bridge modules built in. Installs under
+           /opt/wine-topaz; /usr/bin/wine-topaz launches it.
+          EOF
+          dpkg-deb --root-owner-group --build out/wine/deb "out/wine/wine-topaz_${ver}_amd64.deb"
+          rm -rf out/wine/deb
+
+          sha=$(sha256sum "out/wine/wine-topaz-${ver}-x86_64.tar.zst" | cut -d' ' -f1)
+          cat > out/wine/PKGBUILD <<'PKGEOF'
+          # Maintainer: topaz-linux contributors <noreply@github.com>
+          pkgname=wine-topaz
+          pkgver=@VER@
+          pkgrel=1
+          pkgdesc="Wine 11.22 with Topaz Video patches and CUDA bridge modules (prebuilt)"
+          arch=(x86_64)
+          url="https://github.com/@REPO@"
+          license=(LGPL-2.1-or-later)
+          depends=(glibc fontconfig freetype2 gnutls libpulse dbus libx11 libxext libxrender libxfixes libxrandr libxi libxcursor libxinerama libxcomposite libxdamage libxkbcommon libxkbcommon-x11 libvulkan wayland libunwind alsa-lib sdl2 krb5)
+          options=(!strip)
+          source=("wine-topaz-$pkgver-x86_64.tar.zst::https://github.com/@REPO@/releases/download/@TAG@/wine-topaz-$pkgver-x86_64.tar.zst")
+          sha256sums=('@SHA@')
+
+          package() {
+            install -d "$pkgdir/opt" "$pkgdir/usr/bin"
+            cp -a "$srcdir/opt/wine-topaz" "$pkgdir/opt/"
+            ln -s /opt/wine-topaz/bin/wine "$pkgdir/usr/bin/wine-topaz"
+          }
+          PKGEOF
+          sed -i "s/@VER@/${ver}/; s|@REPO@|${GITHUB_REPOSITORY}|; s|@TAG@|${GITHUB_REF_NAME}|; s/@SHA@/${sha}/" out/wine/PKGBUILD
+          printf 'repo commit: %s\nwine commit: %s\nwine version: %s\ntarget: x86_64\ninstall prefix: %s\n' \
+            "$GITHUB_SHA" "$WINE_COMMIT" "$wver" "$WINE_PREFIX" > out/wine/MANIFEST.txt
+          ls -lh out/wine
+
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: wine-packages
+          path: out/wine
+          compression-level: 0
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: bridges
+    needs: wine
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -133,11 +208,27 @@ jobs:
           name: bridges
           path: bridges
 
-      - name: tarball
-        run: tar -czf "topaz-bridges-${GITHUB_REF_NAME}-wine-11.22-x86_64.tar.gz" bridges
+      - uses: actions/download-artifact@v4
+        with:
+          name: wine-packages
+          path: wine
+
+      - name: tarball and checksums
+        run: |
+          set -e
+          tar -czf "topaz-bridges-${GITHUB_REF_NAME}-wine-11.22-x86_64.tar.gz" bridges
+          cp wine/* .
+          rm -rf wine bridges
+          sha256sum *.deb *.tar.zst *.tar.gz PKGBUILD > SHA256SUMS.txt
+          ls -lh
 
       - name: publish
         uses: softprops/action-gh-release@v2
         with:
-          files: topaz-bridges-*.tar.gz
+          files: |
+            topaz-bridges-*.tar.gz
+            wine-topaz_*.deb
+            wine-topaz-*.tar.zst
+            PKGBUILD
+            SHA256SUMS.txt
           generate_release_notes: false
