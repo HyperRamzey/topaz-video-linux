@@ -633,3 +633,37 @@ Verified: AV1 NVDEC is bit-exact against libdav1d (48/48 framemd5), `av1_nvenc`/
 `h264_nvenc` encode with 100% GPU encoder utilisation, and the vendor 8.1 export ffmpeg uses
 the same modules with its untouched 62-series DLLs. Details in `docs/preview-av1-decode.md`
 and `work/hw-ffmpeg/NOTES.md`.
+
+## Starlight (astra) runs and exports through NVENC, UI-driven (2026-11-29)
+
+The app's own UI now runs the Starlight ("astra", model id `slm-1`) model and exports it in
+all three hardware codecs. The project clip is trimmed to frames 0-14 (0.58 s); each export
+re-ran Astra (0.25-0.26 fps at 1080p, GPU at 90-100 %) and finished with
+`TopServingErrorCode.OK`:
+
+| Codec | Final file | ffprobe | Encoder in log |
+|---|---|---|---|
+| H264 | `ImTheBigBad_slm_9.mkv` | h264/High 1920x1080 yuv420p | `Lavc62.29.100 h264_nvenc` |
+| H265 | `ImTheBigBad_slm_10.mkv` | hevc/Main 1920x1080 yuv420p | `Lavc62.29.100 hevc_nvenc` |
+| AV1 | `ImTheBigBad_slm_11.mkv` | av1/Main 1920x1080 yuv420p | `Lavc62.29.100 av1_nvenc` |
+
+The codec dropdown carries the nvidia variants (`h264-main-win-nvidia`, `h265-main-win-nvidia`,
+`av1-win-nvidia`) from `video-encoders.json`, so picking H264/H265/AV1 in Export Settings is
+enough - the command line arrives with `-c:v *_nvenc` already. The app then runs a cleanup
+mux that copies the video stream, adds metadata and deletes the temp file, as in the dbg9 run.
+
+VRAM trap: on a 12 GB card with the desktop holding ~4 GiB, Astra's VAE encoder OOMed
+(`Tried to allocate 450.00 MiB ... 459.75 MiB free`, 4.35 GiB already allocated by PyTorch)
+during plan setup. Launching the app with
+`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` (the neuroserver child inherits it) makes
+the same export complete - peak use ~11.7 GiB of 12.2 GiB. The allocator failure was
+fragmentation, not a real capacity shortfall.
+
+The UI inputs that worked in the virtual KWin session: clicks map with a 1.6x scale factor
+between the 1600x900 screenshot and the 2560x1440 logical desktop; `Space` starts playback
+(playhead moves, proving input reaches the app); "Preview 2s" is disabled for Starlight mini
+("Preview is disabled when using Starlight mini"), so export is the only way to run the model.
+QML popups sometimes stay frozen on screen after a selection - the selection itself is
+applied (reopening Export shows the new codec), so rely on dialog state, not the stale popup.
+
+See `RE-NOTES.md` for the cuFFT export-table fix that made the GPU path work.

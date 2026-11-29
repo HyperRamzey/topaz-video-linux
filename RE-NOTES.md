@@ -336,6 +336,35 @@ it needs an authenticated account, not a working GPU stack. The TensorRT route
 that the main app uses does not need cudart at all, so it is not blocked by the
 export-table issue above.
 
+## cuFFT plan setup: the object-walk export table (resolved 2026-11-29)
+
+`torch.fft.fft2` failed with `CUFFT_INTERNAL_ERROR` after the launch path was fixed. cuFFT
+64 (`cufft64_11.dll`) asks for two more driver tables, `21318c60-9714-3248-8ca6-41ff7324c8f2`
+(driver context/object table, slot 4) and `6e163fbe-b958-444d-835c-e182aff1991e` (object walk,
+slot 7). The bridge now mirrors up to 8 host tables with 128 pre-generated PE thunks per table
+(`NVCUDA_FWD_TABLES` / `NVCUDA_FWD_SLOTS` in `nvcuda.h`).
+
+Slot 7 enumerates a module's kernels and calls back into the caller once per node. A Windows
+caller hands in a Win64 callback, but the host walk is SysV; forwarding the slot verbatim calls
+PE code with the wrong register layout and hangs inside cuFFT's plan setup. The fix is a SysV
+adapter (`fft_cb_adapter` in `nvcuda/pe/nvcuda.c`) that re-enters the original Windows callback
+with the Win64 ABI.
+
+The subtle part is argument order. The host invokes the callback as `(out, function, node)`:
+the second argument is the module's `CUfunction`, the third an internal node key. The Windows
+callback stores its second argument (`rdx`) into `*out`, so the adapter must pass the values
+through unchanged. Swapping the last two stores the node key instead, and the next
+`cuFuncGetAttribute` on it fails with `CUDA_ERROR_INVALID_HANDLE` (400), which cuFFT reports as
+`CUFFT_INTERNAL_ERROR`. A genuine `CUfunction` is a plain aligned pointer; the node key is
+tagged (unaligned) and is rejected by both `cuFuncGetAttribute` and `cuKernelGetFunction`.
+
+Reproduce with the app's own interpreter:
+
+    $ neuroserver.exe -c "import torch; x=torch.randn(1,3,64,64,device='cuda'); print(torch.fft.fft2(x).abs().mean())"
+
+fp32 FFTs of every shape tested (64x64 and 720x1280, fft2/rfft2/fftn/rfftn) now run on the GPU.
+fp16 still follows cuFFT's own power-of-two restriction, not a bridge issue.
+
 ## Licensing
 
 Licensing is handled by the vendor installer; this repository ships no licence

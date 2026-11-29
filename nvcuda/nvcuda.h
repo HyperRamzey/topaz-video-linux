@@ -38,7 +38,7 @@
  * cannot call, so the host table image is copied into PE memory with every
  * code pointer replaced by a PE thunk bound to (route, slot). Each thunk
  * forwards the call back through NVCUDA_UNIX_EXPORT_CALL. */
-#define NVCUDA_FWD_SLOTS 32      /* slots bridged per table (0x100 bytes) */
+#define NVCUDA_FWD_SLOTS 128     /* slots bridged per table (0x400 bytes) */
 #define NVCUDA_FWD_ROUTES 8      /* distinct tables bridgeable at once */
 
 struct nvcuda_export_params

@@ -1173,13 +1173,45 @@ CUresult CUDAAPI cuD3D11GetDevices( unsigned int *device_count, CUdevice *device
  * vector. Non-code words are copied through unchanged - both sides share one
  * address space, so a data pointer in the table stays usable. */
 
-#define NVCUDA_FWD_TABLES 4
+#define NVCUDA_FWD_TABLES 8
 
 static uint64_t fwd_host[NVCUDA_FWD_TABLES];                        /* 0 = free */
 static uint64_t fwd_image[NVCUDA_FWD_TABLES][NVCUDA_FWD_SLOTS];
 static unsigned char fwd_uuid[NVCUDA_FWD_TABLES][16];
 static CRITICAL_SECTION fwd_lock;
 static LONG fwd_lock_ready;
+
+/* 6e163fbe-b958-444d-835c-e182aff1991e is the driver's object-walk table.
+ * Slot 7 enumerates a module's kernels and calls back into the caller for each
+ * node. A Windows caller hands in a Win64 callback; the host walk is SysV, so
+ * forwarding the slot verbatim calls PE code with the wrong register layout
+ * and hangs inside cuFFT's plan setup. Keep the host walk and give it a SysV
+ * adapter that re-enters the original Windows callback with its own ABI.
+ *
+ * The host invokes the callback as (out, function, node): the second argument
+ * is the module's CUfunction and the third an internal node key. The Windows
+ * callback stores its second Win64 argument (rdx) into *out, so the adapter
+ * must preserve the argument order rather than swap the two. Swapping them
+ * stores the node key instead, and every later cuFuncGetAttribute on that
+ * value fails with CUDA_ERROR_INVALID_HANDLE inside cuFFT's plan setup. */
+static uint64_t fft_slot_route = ~(uint64_t)0;
+static uint64_t fft_pending_cb;
+static volatile LONG fft_cb_count;
+static CRITICAL_SECTION fft_lock;
+static LONG fft_lock_ready;
+
+/* Called from the host walk with SysV arguments while the host is inside our
+ * NVCUDA_UNIX_EXPORT_CALL. Tracing from here would re-enter the unix side from
+ * within a unix call, so only a counter is kept and reported once the slot
+ * returns to PE. */
+static uint64_t __attribute__((sysv_abi)) fft_cb_adapter( uint64_t out, uint64_t function, uint64_t node )
+{
+    uint64_t cb = fft_pending_cb;
+
+    InterlockedIncrement( &fft_cb_count );
+    if (!cb) return 0;
+    return ((uint64_t (CUDAAPI *)(uint64_t, uint64_t, uint64_t))(uintptr_t)cb)( out, function, node );
+}
 
 static uint64_t nvcuda_export_forward( uint64_t route, uint32_t index,
                                        uint64_t a, uint64_t b, uint64_t c, uint64_t d,
@@ -1188,6 +1220,18 @@ static uint64_t nvcuda_export_forward( uint64_t route, uint32_t index,
 {
     struct nvcuda_export_params params;
     char label[128];
+    int fft_held = 0;
+
+    if (route == fft_slot_route && index == 7 && c)
+    {
+        if (InterlockedCompareExchange( &fft_lock_ready, 1, 0 ) == 0)
+            InitializeCriticalSection( &fft_lock );
+        EnterCriticalSection( &fft_lock );
+        fft_pending_cb = c;
+        fft_cb_count = 0;
+        c = (uint64_t)(uintptr_t)fft_cb_adapter;
+        fft_held = 1;
+    }
 
     memset( &params, 0, sizeof(params) );
     params.route = route;
@@ -1209,8 +1253,25 @@ static uint64_t nvcuda_export_forward( uint64_t route, uint32_t index,
               (unsigned long long)b, (unsigned long long)c );
     nvcuda_bridge_trace( label );
 
-    if (__wine_init_unix_call()) return NVCUDA_ERROR_NOT_FOUND;
-    if (WINE_UNIX_CALL( NVCUDA_UNIX_EXPORT_CALL, &params )) return NVCUDA_ERROR_NOT_FOUND;
+    if (__wine_init_unix_call()) { if (fft_held) { fft_pending_cb = 0; LeaveCriticalSection( &fft_lock ); } return NVCUDA_ERROR_NOT_FOUND; }
+    if (WINE_UNIX_CALL( NVCUDA_UNIX_EXPORT_CALL, &params )) { if (fft_held) { fft_pending_cb = 0; LeaveCriticalSection( &fft_lock ); } return NVCUDA_ERROR_NOT_FOUND; }
+
+    if (fft_held)
+    {
+        snprintf( label, sizeof(label), "export[%llu:%u] -> result=%#llx cb_calls=%ld",
+                  (unsigned long long)route, index,
+                  (unsigned long long)params.result, (long)fft_cb_count );
+        nvcuda_bridge_trace( label );
+        fft_pending_cb = 0;
+        LeaveCriticalSection( &fft_lock );
+    }
+    else
+    {
+        snprintf( label, sizeof(label), "export[%llu:%u] -> result=%#llx error=%u",
+                  (unsigned long long)route, index,
+                  (unsigned long long)params.result, params.error );
+        nvcuda_bridge_trace( label );
+    }
     if (params.error) return NVCUDA_ERROR_NOT_FOUND;
     return params.result;
 }
@@ -1226,19 +1287,47 @@ static uint64_t CUDAAPI fwd_##route##_##index(                                \
 }
 
 #define NVCUDA_FWD_32(M, route)                                               \
-    M(route, 0)  M(route, 1)  M(route, 2)  M(route, 3)                        \
-    M(route, 4)  M(route, 5)  M(route, 6)  M(route, 7)                        \
-    M(route, 8)  M(route, 9)  M(route, 10) M(route, 11)                       \
-    M(route, 12) M(route, 13) M(route, 14) M(route, 15)                       \
-    M(route, 16) M(route, 17) M(route, 18) M(route, 19)                       \
-    M(route, 20) M(route, 21) M(route, 22) M(route, 23)                       \
-    M(route, 24) M(route, 25) M(route, 26) M(route, 27)                       \
-    M(route, 28) M(route, 29) M(route, 30) M(route, 31)
+    M(route, 0)   M(route, 1)   M(route, 2)   M(route, 3)                      \
+    M(route, 4)   M(route, 5)   M(route, 6)   M(route, 7)                      \
+    M(route, 8)   M(route, 9)   M(route, 10)  M(route, 11)                     \
+    M(route, 12)  M(route, 13)  M(route, 14)  M(route, 15)                     \
+    M(route, 16)  M(route, 17)  M(route, 18)  M(route, 19)                     \
+    M(route, 20)  M(route, 21)  M(route, 22)  M(route, 23)                     \
+    M(route, 24)  M(route, 25)  M(route, 26)  M(route, 27)                     \
+    M(route, 28)  M(route, 29)  M(route, 30)  M(route, 31)                     \
+    M(route, 32)  M(route, 33)  M(route, 34)  M(route, 35)                     \
+    M(route, 36)  M(route, 37)  M(route, 38)  M(route, 39)                     \
+    M(route, 40)  M(route, 41)  M(route, 42)  M(route, 43)                     \
+    M(route, 44)  M(route, 45)  M(route, 46)  M(route, 47)                     \
+    M(route, 48)  M(route, 49)  M(route, 50)  M(route, 51)                     \
+    M(route, 52)  M(route, 53)  M(route, 54)  M(route, 55)                     \
+    M(route, 56)  M(route, 57)  M(route, 58)  M(route, 59)                     \
+    M(route, 60)  M(route, 61)  M(route, 62)  M(route, 63)                     \
+    M(route, 64)  M(route, 65)  M(route, 66)  M(route, 67)                     \
+    M(route, 68)  M(route, 69)  M(route, 70)  M(route, 71)                     \
+    M(route, 72)  M(route, 73)  M(route, 74)  M(route, 75)                     \
+    M(route, 76)  M(route, 77)  M(route, 78)  M(route, 79)                     \
+    M(route, 80)  M(route, 81)  M(route, 82)  M(route, 83)                     \
+    M(route, 84)  M(route, 85)  M(route, 86)  M(route, 87)                     \
+    M(route, 88)  M(route, 89)  M(route, 90)  M(route, 91)                     \
+    M(route, 92)  M(route, 93)  M(route, 94)  M(route, 95)                     \
+    M(route, 96)  M(route, 97)  M(route, 98)  M(route, 99)                     \
+    M(route, 100) M(route, 101) M(route, 102) M(route, 103)                    \
+    M(route, 104) M(route, 105) M(route, 106) M(route, 107)                    \
+    M(route, 108) M(route, 109) M(route, 110) M(route, 111)                    \
+    M(route, 112) M(route, 113) M(route, 114) M(route, 115)                    \
+    M(route, 116) M(route, 117) M(route, 118) M(route, 119)                    \
+    M(route, 120) M(route, 121) M(route, 122) M(route, 123)                    \
+    M(route, 124) M(route, 125) M(route, 126) M(route, 127)
 
 NVCUDA_FWD_32( NVCUDA_FWD_THUNK, 0 )
 NVCUDA_FWD_32( NVCUDA_FWD_THUNK, 1 )
 NVCUDA_FWD_32( NVCUDA_FWD_THUNK, 2 )
 NVCUDA_FWD_32( NVCUDA_FWD_THUNK, 3 )
+NVCUDA_FWD_32( NVCUDA_FWD_THUNK, 4 )
+NVCUDA_FWD_32( NVCUDA_FWD_THUNK, 5 )
+NVCUDA_FWD_32( NVCUDA_FWD_THUNK, 6 )
+NVCUDA_FWD_32( NVCUDA_FWD_THUNK, 7 )
 
 #define NVCUDA_FWD_ADDR(route, index) (uint64_t)(uintptr_t)fwd_##route##_##index,
 
@@ -1248,6 +1337,10 @@ static const uint64_t fwd_slot[NVCUDA_FWD_TABLES][NVCUDA_FWD_SLOTS] =
     { NVCUDA_FWD_32( NVCUDA_FWD_ADDR, 1 ) },
     { NVCUDA_FWD_32( NVCUDA_FWD_ADDR, 2 ) },
     { NVCUDA_FWD_32( NVCUDA_FWD_ADDR, 3 ) },
+    { NVCUDA_FWD_32( NVCUDA_FWD_ADDR, 4 ) },
+    { NVCUDA_FWD_32( NVCUDA_FWD_ADDR, 5 ) },
+    { NVCUDA_FWD_32( NVCUDA_FWD_ADDR, 6 ) },
+    { NVCUDA_FWD_32( NVCUDA_FWD_ADDR, 7 ) },
 };
 
 /* Return a bridged image of the host table for this GUID, or NULL when the
@@ -1294,6 +1387,9 @@ static const void *forward_export_table( const struct CUuuid_st *uuid )
 
         fwd_host[route] = params.table;
         memcpy( fwd_uuid[route], uuid, sizeof(fwd_uuid[route]) );
+        if (((const unsigned char *)uuid)[0] == 0x6e && ((const unsigned char *)uuid)[1] == 0x16 &&
+            ((const unsigned char *)uuid)[2] == 0x3f && ((const unsigned char *)uuid)[3] == 0xbe)
+            fft_slot_route = route;
         result = fwd_image[route];
         snprintf( label, sizeof(label), "bridged host export table route=%u table=%#llx",
                   route, (unsigned long long)params.table );
