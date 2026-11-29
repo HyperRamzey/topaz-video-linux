@@ -131,6 +131,10 @@ The later nvcuda probe (`work/trt_probe1.log:177-261`) enumerates `RTX 5070` but
 `CUDA ID: -1`, `Backends [32,4]`, `Make backend 4 ... onnx` and `DML with device: 0`: fixing
 the name does not move inference off DirectML.
 
+**Superseded.** These measurements predate the export-table forwarding. The same app line now
+reports `ComputeLevel: 1200 CUDA ID: 0`, and the TensorRT results in §10 are the current
+measurement.
+
 ### 6.2 Tiling and block size
 
 Nyx XL uses 288x288 blocks, 32 px overlap, at 1920x1080 (`work/prof_nxl.log:122-123`; size
@@ -212,7 +216,9 @@ three times, so 10.82 is a successful-run measurement, but it is the least stabl
 Sections 1-9 measured a build in which `cuGetExportTable` was answered by a stub: TensorRT
 could not deserialize engines and every model fell back to ONNX Runtime. The nvcuda bridge now
 forwards the host driver's UUID-keyed export tables to the PE side (mechanism in `RE-NOTES.md`),
-and every target that ships a TRT net builds or loads one.
+and every target that ships a TRT net builds or loads one. The same machinery, with 128 PE
+thunks per table over eight tables and a SysV callback adapter for cuFFT's object-walk slot,
+also gives torch/neuroserver working kernel launches and fp32 FFT plans.
 
 ### 10.1 Measurements
 

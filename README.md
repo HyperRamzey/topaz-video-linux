@@ -19,11 +19,12 @@ Wine 11.22 (commit `c9afae1`), prefix `~/Faugus/default`.
 |---|---|
 | MSI install | Works. Wine patch 0001 fixes `MsiEnumProductsExW`, which the vendor's `CachePackage` custom action needs. |
 | Launch and UI | Works. The OpenGL RHI repaints correctly; the Vulkan wined3d renderer reports the real GPU. |
-| Export | Verified end-to-end: a 2 s FFV1 1920x1080 yuv444p12le export produced 48 frames and decoded cleanly. |
+| Export | Verified end-to-end through the app's UI: a 2 s FFV1 1920x1080 yuv444p12le export produced 48 frames and decoded cleanly; Starlight (`astra`, `slm-1`) exported H.264, HEVC and AV1 at 1920x1080 through `h264_nvenc`/`hevc_nvenc`/`av1_nvenc`, and all three files decode with exit 0. |
 | Benchmark | The full model list runs (Process -> Benchmark, or Ctrl+B) and every row gets a result. Aion 16X Slowmo can report ERR after retries. |
 | GPU identity | `NVIDIA GeForce RTX 5070` with the correct LUID/serial; the app's GPU line reports `computeLevel:1200`, `cudaId:0`. Inference selects TensorRT from the model manifest. |
 | GPU inference | TensorRT fp16/fp32 through the `nvcuda` bridge for every model that ships a TRT net: `nxl-1`, `nyx-2`, `hyp-1`, `pnat-1`, and `nyx-3` once its manifest advertises sm_120 (`1200`). `aion-1` has no TRT net and runs on onnx16. Throughput in `docs/PERFORMANCE.md` §10. |
-| CUDA driver bridge | 602 exports; device enumeration and a real kernel run (`RESULT: PASS`). |
+| CUDA driver bridge | 602 exports; device enumeration and a real kernel run (`RESULT: PASS`). `cuGetExportTable` mirrors up to 8 host tables with 128 PE thunks each, covering the CUDA 12 worker table and cuFFT's context/object-walk tables. |
+| Torch / neuroserver | torch 2.7.0+cu128 sees the GPU through `nvcuda.dll`: `torch.randn(..., device="cuda")`, kernel launches and fp32 `torch.fft` plans work, and the bundled interpreter runs Starlight inference. |
 | CUDA runtime bridge | 288 exports, generated against CUDA 12.8; `cudaRuntimeGetVersion -> 12080`, device name correct. |
 | NVRTC bridge | 27 exports; compiles PTX under Wine. |
 
@@ -65,15 +66,16 @@ figures in `docs/PERFORMANCE.md` §1-9 are the pre-bridge baseline that §10 sup
 ## Prebuilt wine packages
 
 Tagged releases ship the patched wine built by CI from the pinned commit `c9afae1`, with
-patches 0001-0004 applied and the `nvcuda`, `nvrtc64_130_0` and `cudart64_12` bridges compiled
-in as builtin modules. Using one replaces Quick start step 3.
+patches 0001-0004 applied, the `nvcuda`, `nvrtc64_130_0` and `cudart64_12` bridges compiled in
+as builtin modules, and the `nvencodeapi64` and `nvcuvid` winelib modules installed under
+`/opt/wine-topaz/lib/wine` for NVENC and NVDEC. Using one replaces Quick start step 3.
 
 | asset | contents |
 |---|---|
 | `wine-topaz_<ver>_amd64.deb` | Debian/Ubuntu package; installs under `/opt/wine-topaz` and adds `/usr/bin/wine-topaz`. |
 | `wine-topaz-<ver>-x86_64.tar.zst` | the same `/opt/wine-topaz` tree, for any x86_64 distribution. |
 | `PKGBUILD` | Arch package that installs that tarball (`makepkg -si`); the source URL and checksum are filled in. |
-| `topaz-bridges-<tag>-wine-11.22-x86_64.tar.gz` | only the three bridge modules, for a wine source tree you built yourself. |
+| `topaz-bridges-<tag>-wine-11.22-x86_64.tar.gz` | the five module pairs (`nvcuda`, `nvrtc64_130_0`, `cudart64_12`, `nvencodeapi64`, `nvcuvid`), for a wine source tree you built yourself. |
 
 ```bash
 # Debian/Ubuntu
@@ -319,9 +321,6 @@ is described in [`docs/SETUP.md`](docs/SETUP.md) section 8.
 
 ## Known issues
 
-* `computeLevel:0` / `cudaId:-1` in the app's GPU line: the list comes from `aiengine`'s
-  D3D12/DirectML enumeration, not from the CUDA bridge. Inference is unaffected: the TRT
-  backend is chosen from each model manifest and runs through the `nvcuda` bridge.
 * The engine's DirectML provider drops the D3D device when `tvai_up` uses more than one model
   instance; patch 0006 forces `instances=0`, which is what makes the benchmark complete.
 * Aion 16X Slowmo can still crash intermittently (observed exit codes 0, 5, 0 across three
@@ -341,17 +340,21 @@ is described in [`docs/SETUP.md`](docs/SETUP.md) section 8.
   provide. `make -C nvcuvid WINE=...` and `make -C nvencodeapi64 WINE=...` build them, and
   the prebuilt packages ship them. Verified at the ffmpeg level: AV1 NVDEC is bit-exact
   against libdav1d, and `h264_nvenc`/`hevc_nvenc`/`av1_nvenc` encode 1080p with 100% GPU
-  encoder utilisation; the app's own preview player selects `av1-nvdec-copy`. Log-encoded
+  encoder utilisation; the app's own preview player selects `av1-nvdec-copy`. The app's UI
+  has since exported Starlight in all three codecs through those encoders (H.264 High, HEVC
+  Main and AV1 Main at 1920x1080, verified with the host `ffprobe`). Log-encoded
   EXR output via `zscale` also fails; FFV1, ProRes and EXR output are verified.
 * torch on the GPU works through the bridge. `torch_cuda.dll` (torch 2.7.0+cu128) carries a
   statically linked CUDA 12.8 runtime, but every driver entry point still goes through
-  `nvcuda.dll`, so the bridge sees the whole path. The one thing that blocked it was the
+  `nvcuda.dll`, so the bridge sees the whole path. The first blocker was the
   `c693336e-1121-df11-a8c3-68f355d89593` driver export table: the bridge answered it with a
   zero-filled worker block, and the CUDA 12 launch path keeps device properties at worker+8
   and its kernel registry at worker+0x28/+0x38, so the registry looked empty and every
   launch fell back to `cuKernelGetFunction(host_stub)` and failed with `invalid resource
-  handle`. The table is now forwarded to the host driver, which serves it natively;
-  `torch.randn(1024, device="cuda")` completes and returns real values under Wine.
+  handle`. That table is now forwarded to the host driver, which serves it natively;
+  `torch.randn(1024, device="cuda")` completes and returns real values under Wine. cuFFT
+  then needed its context/object and object-walk tables forwarded with a SysV callback
+  adapter (`RE-NOTES.md`); fp32 `torch.fft` plans now run as well.
 * The Wine patches are version-specific and not upstreamed.
 
 Troubleshooting (submenu ghosting, hidden frames, "Model not found", DirectML device removal,
@@ -360,6 +363,7 @@ benchmark ERR, stale QML cache, shifted clicks) is a table in
 
 ## Documentation map
 
+* [`CHANGELOG.md`](CHANGELOG.md) — release history and what changed in each tag.
 * [`docs/SETUP.md`](docs/SETUP.md) — reproducible setup, install, repack, launch, verification,
   troubleshooting, limitations.
 * [`PATCHES.md`](PATCHES.md) — what each patch changes and how it was verified.

@@ -184,10 +184,10 @@ directly instead of through the 32-bit NSIS bootstrapper):
 
 ## Open items
 
-- Whether the app itself (`mainapp.exe`) launches and can use the GPU (DirectML / d3d12 under
-  wine) is unverified.
-- `~/work/wine-build/wine-master` clone was started as a fallback if a wine source patch is
-  needed; not required so far — every failure had a configuration cause.
+- Whether the app itself (`mainapp.exe`) launches and can use the GPU was unverified at this
+  point; both are resolved later in this journal (TensorRT inference, export and benchmark).
+- `~/work/wine-build/wine-master` was started as a fallback if a wine source patch was needed;
+  it became the build tree used by the rest of the journal.
 
 ## Tooling for the wine patch work (ccache + lint)
 
@@ -452,6 +452,10 @@ Not available with this build, with the exact failure:
   (`-vf zscale=t=log100` -> EINVAL), and feeding `lutrgb` into the exr encoder fails the same way.
 * Vulkan compute: this ffmpeg has no Vulkan hwaccel (`-hwaccels`: cuda dxva2 qsv d3d11va d3d12va amf),
   so hardware acceleration can only mean CUDA/TensorRT through the bridge.
+
+Resolved 2026-11-28: H.264/HEVC/AV1 hardware encode and AV1 hardware decode now work through
+the vendored `nvencodeapi64` and `nvcuvid` winelib modules. See "Hardware decode and encode"
+below; `h264_mf` still fails in the external library.
 
 ## Shifted clicks ("i click on something but it's not there")
 

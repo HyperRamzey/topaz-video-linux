@@ -335,6 +335,9 @@ These are the reasons the bridge is not a plain `GetProcAddress` forwarder:
   unix side rebuilds the struct.
 * `nvrtcSetFlowCallback` takes a function pointer that cannot cross the ABI boundary; it is
   deliberately not exported.
+* `cuGetExportTable` hands the caller PE thunks into a mirrored host table (up to eight
+  tables of 128 slots). The CUDA 12 worker table and cuFFT's context/object and object-walk
+  tables are forwarded; the object-walk callback is re-entered through a SysV -> Win64 adapter.
 
 More detail: `RE-NOTES.md` sections "nvcuda bridge", "nvrtc bridge" and "cudart64_12.dll
 bridge".
@@ -690,6 +693,8 @@ What the script sets:
 | `WINEDEBUG` | `-all` unless overridden | Quiet default; `WINEDEBUG=+loaddll ./run-topaz.sh` still works. |
 | `WINE_D3D_CONFIG` | `renderer=vulkan` | Wine's GL backend guesses the card and reports a GTX 470; Vulkan reports `10de:2f04`. |
 | `QSG_RHI_BACKEND` | `opengl` unless `QT_QUICK_BACKEND` is set | The OpenGL RHI repaints on interaction; D3D11 and software go stale. |
+| `PYTORCH_CUDA_ALLOC_CONF` | `expandable_segments:True` unless overridden | Starlight's VAE encoder fragments a 12 GB card once the desktop holds a few GiB; expandable segments remove the contiguous-block requirement. An empty value disables it. |
+| `WINEDLLPATH` | `nvencodeapi64/out` and `nvcuvid/out` when built | Fakedll pairs for NVENC/NVDEC; added only when the `.so` files exist. |
 | `QT_QPA_PLATFORM` | unset | The KDE session exports a Linux Qt plugin list that Windows Qt cannot use. |
 
 Equivalent manual launch:
@@ -699,6 +704,7 @@ cd "$WINE"
 unset QT_QPA_PLATFORM
 env WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all \
     WINE_D3D_CONFIG=renderer=vulkan QSG_RHI_BACKEND=opengl \
+    PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
     ./wine 'C:\Program Files\Topaz Labs LLC\Topaz Video\Topaz Video.exe'
 ```
 
@@ -799,12 +805,15 @@ Expected on the reference machine:
 
 ```text
 Device Id: 0 Name: NVIDIA GeForce RTX 5070 VRAM: 11.9404 GB DataType: 1 Serial: 00000000000003f5 Visible: 1 Index: 0
-Serial 00000000000003f5 ComputeLevel: 0 CUDA ID: -1 Visible: 1 Legacy: 0
-GPU Stuff: ... {"computeLevel":0,"cudaId":-1,"gpuName":"NVIDIA GeForce RTX 5070",...}
+Serial 00000000000003f5 ComputeLevel: 1200 CUDA ID: 0 Visible: 1 Legacy: 0
+GPU Stuff: ... {"computeLevel":1200,"cudaId":0,"gpuName":"NVIDIA GeForce RTX 5070",...}
 ```
 
-The name and serial are correct; `computeLevel:0` and `cudaId:-1` are cosmetic artefacts of the
-D3D12/DirectML device list. Section 10 explains why inference is unaffected.
+The name, serial, LUID and capability are now all correct: the bridge answers
+`cuDeviceGetLuid` from DXGI, so `aiengine` maps its D3D12 adapter to the CUDA device
+(`cudaId:0`), and `computeLevel:1200` is sm_120. Inference additionally selects a TensorRT
+backend from each manifest; section 10 describes the stack and `docs/PERFORMANCE.md` §10 the
+measured throughput.
 
 ### 8.3 Benchmark
 
@@ -861,6 +870,27 @@ echo $?
 
 The verified export was 77,239,597 bytes and decoded cleanly. ProRes 4444, ProRes Proxy and
 EXR (float and half) were also verified; see `NOTES.md` "Export verification".
+
+#### Starlight with hardware encoders
+
+The same UI path runs a neural model: choose Starlight (`astra`, model id `slm-1`), set the
+codec to H.264, HEVC or AV1 with the NVIDIA hardware encoder, and start the export. The app's
+`neuroserver` child runs torch inference on the GPU; its bundled FFmpeg writes the intermediate
+with `h264_nvenc`/`hevc_nvenc`/`av1_nvenc`, and the cleanup mux copies that stream to the final
+file before deleting the temporary.
+
+Reference exports (15 frames each, 1920x1080, host `ffprobe`):
+
+| File | Stream | Encoder tag |
+|---|---|---|
+| `ImTheBigBad_slm_9.mkv` | h264/High 1920x1080 yuv420p | `Lavc62.29.100 h264_nvenc` |
+| `ImTheBigBad_slm_10.mkv` | hevc/Main 1920x1080 yuv420p | `Lavc62.29.100 hevc_nvenc` |
+| `ImTheBigBad_slm_11.mkv` | av1/Main 1920x1080 yuv420p | `Lavc62.29.100 av1_nvenc` |
+
+All three decode with exit 0 (`ffmpeg -f null -`); the export queue reported 1m38s, 1m38s and
+2m07s. On a 12 GB card keep the launcher's `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`
+(section 7): without it the VAE encoder can OOM in plan setup when the desktop already holds a
+few GiB.
 
 ### 8.5 Window measurement (optional)
 
@@ -969,9 +999,11 @@ server first; do not stack instances.
   invalid resource handle` on the first kernel launch: the bridge answered the
   `c693336e-1121-df11-a8c3-68f355d89593` export table with a zero-filled worker block, and
   the CUDA 12 launch path keeps device properties at worker+8 and the kernel registry at
-  worker+0x28/+0x38. The bridge now forwards that table to the host driver (which serves it)
-  and only falls back to the static worker when the host does not; `torch.randn(1024,
-  device="cuda")` and kernel launches complete under Wine.
+  worker+0x28/+0x38. The bridge now forwards that table and cuFFT's `21318c60-9714-3248-8ca6-41ff7324c8f2`
+  (context/object) and `6e163fbe-b958-444d-835c-e182aff1991e` (object walk) tables: up to
+  eight host tables are mirrored with 128 PE thunks each, and the object-walk callback is
+  re-entered through a SysV -> Win64 adapter. `torch.randn(1024, device="cuda")`, kernel
+  launches and fp32 `torch.fft` plans complete under Wine.
 * **Video encoders and decoders.** The bundled ffmpeg loads separate `nvEncodeAPI64.dll` and
   `nvcuvid.dll` for NVENC and NVDEC; neither API is part of `nvcuda.dll`. Without them
   `h264_nvenc`/`hevc_nvenc` fail with "Cannot load nvEncodeAPI64.dll" and `-hwaccel cuda`
@@ -981,7 +1013,8 @@ server first; do not stack instances.
   `make -C nvcuvid WINE=<tree>` (the release packages install them into
   `/opt/wine-topaz/lib/wine`). With them, H.264, HEVC and AV1 encode through the host GPU
   (30-frame 1080p encodes, `av1_nvenc` re-verified at 1800 frames), and AV1 NVDEC decodes
-  bit-exactly against libdav1d. The preview player picks `av1-nvdec-copy` when the 61-series
+  bit-exactly against libdav1d. The app's own UI has exported Starlight in H.264, HEVC and AV1
+  through those encoders (section 8.4). The preview player picks `av1-nvdec-copy` when the 61-series
   DLLs are rebuilt with `tools/rebuild-preview-dlls.sh --hw`; details in
   `docs/preview-av1-decode.md`. Direct D3D11/NVDEC interop is unavailable under Wine, so the
   copy-back hwaccel is used. `h264_mf` still fails in the external library. FFV1, ProRes 4444,
@@ -1000,16 +1033,17 @@ server first; do not stack instances.
   may require rebasing.
 * **Vendor redistribution.** The installer, application, QML and models are not in this
   repository and must not be redistributed.
-* **Unverified flows.** HDR, Starlight cloud export and other account/cloud features were not
-  exercised.
+* **Unverified flows.** HDR, cloud Starlight and other account/cloud features were not
+  exercised; local Starlight export is verified (section 8.4).
 
 ## 11. Not scripted or not verified while writing this guide
 
 * There is no automated install or repack script. The MSI, QML repack and cache cleanup are
   manual commands in sections 5 and 6.
 * The Wine revision is pinned to `c9afae1`, fetched by SHA because the `wine-11.22` tag has
-  moved. CI builds a clean tree from that commit plus `patches/0001-0004` and the three module
-  directories, and packages it. The author's working tree additionally carries two opt-in
+  moved. CI builds a clean tree from that commit plus `patches/0001-0004` and the three bridge
+  module directories, builds the `nvencodeapi64` and `nvcuvid` winelib modules separately, and
+  packages all five. The author's working tree additionally carries two opt-in
   debug hooks - `WINEPRELOAD_DLL` (`ntdll/loader.c`, `ntdll/signal_x86_64.c`) and
   `WINEFORCEVISIBLE` (`win32u/window.c`) - which are inert unless their environment variables
   are set and are not part of release builds.
