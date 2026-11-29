@@ -67,6 +67,14 @@ cd "$WINE" || exit 1
 # hard-coded -all silently swallowed that.
 env_args=(WINEPREFIX="$PREFIX" WINEDEBUG="${WINEDEBUG:--all}"
           WINE_D3D_CONFIG="${WINE_D3D_CONFIG:-renderer=vulkan}")
+# PyTorch's caching allocator fragments a 12 GB card once the desktop already
+# holds a few GiB: Starlight's VAE encoder then asks for a 450 MiB block with
+# only ~460 MiB reported free while 4.3 GiB is allocated by PyTorch. Expandable
+# segments let it grow virtual mappings instead of demanding one contiguous
+# block, which is what makes Starlight 2/HQ and Hyperion 2 fit on 12 GB. The
+# neuroserver child inherits this. Override it (an empty value disables it)
+# with PYTORCH_CUDA_ALLOC_CONF=... ./run-topaz.sh.
+env_args+=("PYTORCH_CUDA_ALLOC_CONF=${PYTORCH_CUDA_ALLOC_CONF-expandable_segments:True}")
 # The NVENC/NVDEC fakedll pairs live beside this script when they were built
 # with "make -C nvencodeapi64 WINE=..." or "make -C nvcuvid WINE=...". An
 # installed wine finds its own copy in lib/wine and does not need this; a build

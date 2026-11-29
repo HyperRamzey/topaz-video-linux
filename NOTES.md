@@ -654,10 +654,11 @@ mux that copies the video stream, adds metadata and deletes the temp file, as in
 
 VRAM trap: on a 12 GB card with the desktop holding ~4 GiB, Astra's VAE encoder OOMed
 (`Tried to allocate 450.00 MiB ... 459.75 MiB free`, 4.35 GiB already allocated by PyTorch)
-during plan setup. Launching the app with
-`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` (the neuroserver child inherits it) makes
-the same export complete - peak use ~11.7 GiB of 12.2 GiB. The allocator failure was
-fragmentation, not a real capacity shortfall.
+during plan setup. `expandable_segments:True` makes the same export complete - peak use
+~11.7 GiB of 12.2 GiB - so `run-topaz.sh` now sets
+`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` by default (overridable, and the
+neuroserver child inherits it). The failure was fragmentation, not a real capacity shortfall,
+which is why 12 GB cards can run Starlight 2/HQ and Hyperion 2 with this setting.
 
 The UI inputs that worked in the virtual KWin session: clicks map with a 1.6x scale factor
 between the 1600x900 screenshot and the 2560x1440 logical desktop; `Space` starts playback

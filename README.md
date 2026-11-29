@@ -195,6 +195,12 @@ every phase that is already done. It needs the `payload/` directory from step 2;
 * `WINE_D3D_CONFIG=renderer=vulkan` — Wine's GL backend guesses the card from the GL renderer
   string and has no Blackwell entry, so it reports a GTX 470; the Vulkan backend uses the real
   `VkPhysicalDeviceProperties.deviceID` (`10de:2f04`).
+* `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` — inherited by the `neuroserver` child.
+  On a 12 GB card whose desktop already holds a few GiB, PyTorch's default cache fragments and
+  Starlight's VAE encoder OOMs in plan setup (a 450 MiB request with ~460 MiB "free" while
+  4.3 GiB is allocated). With expandable segments, Starlight 2/HQ and Hyperion 2 complete at
+  ~11.7 GB peak. Override or disable with
+  `PYTORCH_CUDA_ALLOC_CONF=... ./run-topaz.sh` (an empty value disables it).
 * `WINEDEBUG=-all` by default, still overridable with `WINEDEBUG=+loaddll ./run-topaz.sh`.
 * `QT_QPA_PLATFORM` is unset: the KDE session exports a Linux Qt plugin list that a Windows Qt
   cannot use.
